@@ -54,6 +54,26 @@ class StoreApiTests(unittest.TestCase):
         response = self.client.get("/api/admin/products", auth=("admin", "ci-test-admin-secret"))
         self.assertEqual(response.status_code, 200)
 
+    def test_admin_can_change_password(self):
+        changed = self.client.post("/api/admin/change-password",
+            auth=("admin", "ci-test-admin-secret"),
+            json={"new_password": "new-ci-password-123", "confirm_password": "new-ci-password-123"})
+        self.assertEqual(changed.status_code, 200, changed.text)
+        self.assertEqual(self.client.get("/api/admin/products",
+            auth=("admin", "ci-test-admin-secret")).status_code, 401)
+        self.assertEqual(self.client.get("/api/admin/products",
+            auth=("admin", "new-ci-password-123")).status_code, 200)
+
+    def test_change_password_rejects_mismatch_and_short_password(self):
+        mismatch = self.client.post("/api/admin/change-password",
+            auth=("admin", "ci-test-admin-secret"),
+            json={"new_password": "new-ci-password-123", "confirm_password": "different-password-123"})
+        self.assertEqual(mismatch.status_code, 400)
+        short = self.client.post("/api/admin/change-password",
+            auth=("admin", "ci-test-admin-secret"),
+            json={"new_password": "short", "confirm_password": "short"})
+        self.assertEqual(short.status_code, 422)
+
     def test_admin_can_upload_and_edit_product_photo(self):
         buffer = io.BytesIO()
         Image.new("RGB", (500, 500), (190, 120, 150)).save(buffer, format="PNG")
