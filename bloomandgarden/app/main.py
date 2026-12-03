@@ -190,6 +190,18 @@ def save_product_image(upload: UploadFile):
     except (UnidentifiedImageError, OSError):
         raise HTTPException(400, "The uploaded image could not be read.")
 
+def set_product_position(conn, product_id: str, position: Optional[int] = None):
+    rows = conn.execute("SELECT id FROM products ORDER BY sort_order,category,name").fetchall()
+    ids = [row["id"] for row in rows if row["id"] != product_id]
+    if position is None:
+        ids.append(product_id)
+    else:
+        if position < 1 or position > 500:
+            raise HTTPException(400, "Display position must be between 1 and 500.")
+        ids.insert(min(position - 1, len(ids)), product_id)
+    conn.executemany("UPDATE products SET sort_order=? WHERE id=?",
+                     [(index, item_id) for index, item_id in enumerate(ids)])
+
 def price_to_cents(value: str):
     try:
         amount = Decimal(value)
@@ -203,7 +215,7 @@ def price_to_cents(value: str):
 def admin_products(_: str = Depends(require_admin)):
     with closing(db()) as conn:
         return [dict(r) for r in conn.execute(
-            "SELECT * FROM products ORDER BY active DESC,sort_order,category,name"
+            "SELECT * FROM products ORDER BY sort_order,category,name"
         ).fetchall()]
 
 @app.post("/api/admin/products")
@@ -211,6 +223,7 @@ def admin_create_product(
     name: str = Form(...), description: str = Form(""),
     price_nzd: str = Form(...), category: str = Form("Bouquets"),
     active: bool = Form(True), image: Optional[UploadFile] = File(None),
+    position: Optional[int] = Form(None, ge=1, le=500),
     _: str = Depends(require_admin)
 ):
     name = name.strip()
@@ -226,6 +239,7 @@ def admin_create_product(
             (product_id, name, description.strip()[:1000], price_to_cents(price_nzd),
              category.strip()[:60] or "Bouquets", int(active), image_url,
              "Uploaded by Bloom & Garden" if image_url else None, None))
+        set_product_position(conn, product_id, position)
         conn.commit()
     return {"id": product_id, "ok": True}
 
@@ -234,6 +248,7 @@ def admin_update_product(
     product_id: str, name: str = Form(...), description: str = Form(""),
     price_nzd: str = Form(...), category: str = Form("Bouquets"),
     active: bool = Form(True), image: Optional[UploadFile] = File(None),
+    position: Optional[int] = Form(None, ge=1, le=500),
     _: str = Depends(require_admin)
 ):
     with closing(db()) as conn:
@@ -250,6 +265,8 @@ def admin_update_product(
             active=?,image_url=?,image_credit=?,image_source_url=? WHERE id=?""",
             (name.strip()[:120], description.strip()[:1000], price_to_cents(price_nzd),
              category.strip()[:60] or "Bouquets", int(active), image_url, credit, source, product_id))
+        if position is not None:
+            set_product_position(conn, product_id, position)
         conn.commit()
         if image and image.filename and previous_image_url and previous_image_url.startswith("/uploads/"):
             old_path = (UPLOAD_DIR / Path(previous_image_url).name).resolve()
