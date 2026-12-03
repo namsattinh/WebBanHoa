@@ -72,6 +72,8 @@ def init_db():
             image_url TEXT, image_credit TEXT, image_source_url TEXT
         )""")
         product_columns = {r["name"] for r in conn.execute("PRAGMA table_info(products)")}
+        if "sort_order" not in product_columns:
+            conn.execute("ALTER TABLE products ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0")
         for col, definition in (("image_url", "TEXT"), ("image_credit", "TEXT"), ("image_source_url", "TEXT")):
             if col not in product_columns:
                 conn.execute(f"ALTER TABLE products ADD COLUMN {col} {definition}")
@@ -113,7 +115,7 @@ def health():
 def products():
     with closing(db()) as conn:
         rows = conn.execute("""SELECT id,name,description,price_cents,category,image_url,image_credit,image_source_url
-            FROM products WHERE active=1 ORDER BY category,name""").fetchall()
+            FROM products WHERE active=1 ORDER BY sort_order,category,name""").fetchall()
         return [dict(r) for r in rows]
 
 def _admin_password_matches(candidate: str) -> bool:
@@ -201,7 +203,7 @@ def price_to_cents(value: str):
 def admin_products(_: str = Depends(require_admin)):
     with closing(db()) as conn:
         return [dict(r) for r in conn.execute(
-            "SELECT * FROM products ORDER BY active DESC,category,name"
+            "SELECT * FROM products ORDER BY active DESC,sort_order,category,name"
         ).fetchall()]
 
 @app.post("/api/admin/products")
@@ -239,6 +241,7 @@ def admin_update_product(
         if not old:
             raise HTTPException(404, "Product not found.")
         image_url = old["image_url"]
+        previous_image_url = image_url
         credit, source = old["image_credit"], old["image_source_url"]
         if image and image.filename:
             image_url = save_product_image(image)
@@ -248,6 +251,11 @@ def admin_update_product(
             (name.strip()[:120], description.strip()[:1000], price_to_cents(price_nzd),
              category.strip()[:60] or "Bouquets", int(active), image_url, credit, source, product_id))
         conn.commit()
+        if image and image.filename and previous_image_url and previous_image_url.startswith("/uploads/"):
+            old_path = (UPLOAD_DIR / Path(previous_image_url).name).resolve()
+            if old_path.parent == UPLOAD_DIR.resolve() and old_path.is_file():
+                if not conn.execute("SELECT 1 FROM products WHERE image_url=? LIMIT 1", (previous_image_url,)).fetchone():
+                    old_path.unlink(missing_ok=True)
     return {"id": product_id, "ok": True}
 
 @app.delete("/api/admin/products/{product_id}")
@@ -258,6 +266,45 @@ def admin_deactivate_product(product_id: str, _: str = Depends(require_admin)):
         if not cur.rowcount:
             raise HTTPException(404, "Product not found.")
     return {"ok": True}
+
+class ReorderProductsRequest(BaseModel):
+    product_ids: list[str] = Field(min_length=1, max_length=500)
+
+@app.put("/api/admin/products/reorder")
+def admin_reorder_products(payload: ReorderProductsRequest, _: str = Depends(require_admin)):
+    if len(payload.product_ids) != len(set(payload.product_ids)):
+        raise HTTPException(400, "Duplicate product IDs are not allowed.")
+    with closing(db()) as conn:
+        existing = {r[0] for r in conn.execute("SELECT id FROM products")}
+        if set(payload.product_ids) != existing:
+            raise HTTPException(400, "The product list changed. Refresh and try again.")
+        conn.executemany("UPDATE products SET sort_order=? WHERE id=?",
+                         [(position, product_id) for position, product_id in enumerate(payload.product_ids)])
+        conn.commit()
+    return {"ok": True}
+
+@app.delete("/api/admin/products/{product_id}/image")
+def admin_delete_product_image(product_id: str, _: str = Depends(require_admin)):
+    with closing(db()) as conn:
+        product = conn.execute("SELECT image_url FROM products WHERE id=?", (product_id,)).fetchone()
+        if not product:
+            raise HTTPException(404, "Product not found.")
+        image_url = product["image_url"]
+        if not image_url:
+            return {"ok": True, "deleted": False}
+        conn.execute("UPDATE products SET image_url=NULL,image_credit=NULL,image_source_url=NULL WHERE id=?", (product_id,))
+        conn.commit()
+        if image_url.startswith("/uploads/"):
+            filename = Path(image_url).name
+            image_path = (UPLOAD_DIR / filename).resolve()
+            if image_path.parent == UPLOAD_DIR.resolve() and image_path.is_file():
+                referenced = conn.execute("SELECT 1 FROM products WHERE image_url=? LIMIT 1", (image_url,)).fetchone()
+                if not referenced:
+                    try:
+                        image_path.unlink()
+                    except OSError:
+                        raise HTTPException(500, "Photo reference cleared, but stored file could not be deleted.")
+    return {"ok": True, "deleted": True}
 
 class OrderItem(BaseModel):
     product_id: str
