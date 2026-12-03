@@ -105,7 +105,7 @@ def health():
 @app.get("/api/products")
 def products():
     with closing(db()) as conn:
-        rows = conn.execute("""SELECT id,name,description,price_cents,category,image_url,image_credit
+        rows = conn.execute("""SELECT id,name,description,price_cents,category,image_url,image_credit,image_source_url
             FROM products WHERE active=1 ORDER BY category,name""").fetchall()
         return [dict(r) for r in rows]
 
