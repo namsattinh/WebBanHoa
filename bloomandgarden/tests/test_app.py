@@ -9,6 +9,7 @@ DB_FILE = Path(tempfile.gettempdir()) / "bloomgarden-ci-test.db"
 if DB_FILE.exists():
     DB_FILE.unlink()
 os.environ["BLOOM_DB_PATH"] = str(DB_FILE)
+os.environ["BLOOM_UPLOAD_DIR"] = str(Path(tempfile.gettempdir()) / "bloomgarden-ci-uploads")
 os.environ["ADMIN_USERNAME"] = "admin"
 os.environ["ADMIN_PASSWORD"] = "ci-test-admin-secret"
 os.environ.pop("STRIPE_SECRET_KEY", None)
