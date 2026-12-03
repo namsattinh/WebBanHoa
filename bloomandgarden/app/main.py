@@ -129,8 +129,8 @@ def save_product_image(upload: UploadFile):
         with Image.open(io.BytesIO(raw)) as probe:
             if probe.format not in ("JPEG", "PNG", "WEBP"):
                 raise HTTPException(415, "Please upload a JPG, PNG or WebP image.")
-            if probe.width < 200 or probe.height < 200 or probe.width > 10000 or probe.height > 10000:
-                raise HTTPException(400, "Image dimensions must be between 200 and 10,000 pixels.")
+            if probe.width < 200 or probe.height < 200 or probe.width > 10000 or probe.height > 10000 or probe.width * probe.height > 12_000_000:
+                raise HTTPException(400, "Image must be at least 200px and no larger than 12 megapixels.")
             probe.verify()
         with Image.open(io.BytesIO(raw)) as source:
             image = ImageOps.exif_transpose(source).convert("RGB")
@@ -146,7 +146,7 @@ def price_to_cents(value: str):
         amount = Decimal(value)
     except InvalidOperation:
         raise HTTPException(400, "Enter a valid NZD price.")
-    if amount <= 0 or amount > 5000:
+    if not amount.is_finite() or amount <= 0 or amount > 5000:
         raise HTTPException(400, "Price must be between NZ$0.01 and NZ$5,000.")
     return int((amount * 100).quantize(Decimal("1")))
 
