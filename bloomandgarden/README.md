@@ -1,50 +1,76 @@
-# Bloom & Garden – MVP starter
+# Bloom & Garden – Auckland flower shop
 
-A lightweight Auckland flower-store starter: FastAPI, SQLite and a responsive static storefront.
+A responsive flower storefront with a SQLite catalogue, NZD pricing, flower photography, order enquiries, and a password-protected product administration area.
 
-## Included
-- Product catalogue seeded into SQLite (NZD)
-- Shopping bag in browser
-- Order enquiry endpoint with server-side price calculation
-- Health endpoint at `/healthz`
-- Store address and Google Maps directions link
-- Single-worker service bound to `127.0.0.1:8761`
-- Installer creates a dedicated Linux user and systemd service
+## Storefront
+- Public catalogue with 11 starter products and flower photography
+- Prices displayed in NZD
+- Shopping bag and order enquiry with server-side price calculation
+- Google Maps directions to 28 Morton Avenue, Forrest Hill, Auckland
+- /healthz service health endpoint
 
-## Important scope and limitations
-This is an initial MVP, **not yet a production-ready ecommerce checkout**.
-- Order submissions are stored as pending enquiries. No card is charged.
-- Stripe-hosted card checkout and signed webhook verification are implemented in the application. They remain disabled until server-side Stripe keys are configured.
-- No admin dashboard, stock management, delivery pricing, email notifications or customer accounts yet.
-- Product artwork is placeholder botanical styling/emoji; replace with licensed product photography.
-- Before public launch, add rate limiting, spam protection, privacy/terms, backups and operational monitoring.
+## Product administration
+Open /admin on the live website. The first deployment generates a unique admin password if one has not already been configured, prints it once in the installer output, and stores it in root-owned /etc/bloomandgarden.env (mode 600). The default username is admin.
+
+The admin dashboard supports:
+- Add a flower product with name, description, category and NZD price
+- Upload or replace a product photo (JPG, PNG or WebP; max 8 MB)
+- Automatically validate, resize and convert uploaded images to WebP
+- Edit products and prices
+- Hide products that are unavailable or out of season
+
+Uploaded photos are stored under /opt/bloomandgarden/uploads, separate from application source files, and survive application updates. Product management endpoints require HTTP Basic authentication; credentials are not stored in browser local storage.
+
+## Starter catalogue and price positioning
+
+The 11 launch products are curated starter examples, not a claim that every flower is currently in stock. Initial suggested retail prices range from NZ$59 to NZ$160. They are indicative shop prices, not wholesale costs or supplier quotes. Before accepting orders, confirm stem availability, seasonal substitutions, packaging, GST treatment, delivery cost and gross margin.
+
+The suggested prices were benchmarked against publicly listed Auckland florist ranges:
+- Market Flowers lists mixed bouquets around NZ$55–$160, including tulips from NZ$75–$110 and premium red roses at NZ$160: https://marketflowers.co.nz/collections/flowers-by-price
+- Belle Bouquet lists smaller bouquets around NZ$49–$59 and larger seasonal arrangements around NZ$109: https://bellebouquet.co.nz/collections/bouquets
+- The Flower Hub lists bouquets from around NZ$60 through premium arrangements around NZ$150: https://theflowerhub.co.nz/
+
+## Photography and licensing
+
+Initial catalogue images are sourced from Pexels pages that identify the photographs as free under the Pexels licence. Photographer/source credits are displayed with the product image. Review the current Pexels licence and each source page before commercial launch; do not use photographs copied from competing florist shops.
+
+Photo source pages:
+- Seasonal pink/white bouquet: https://www.pexels.com/photo/elegant-pink-and-white-flower-bouquet-on-white-background-28882160/
+- Pink roses: https://www.pexels.com/photo/delicate-pink-roses-on-white-background-36507068/
+- Bright mixed bouquet: https://www.pexels.com/photo/vibrant-floral-bouquet-with-sunflower-and-roses-37020762/
+- Potted hydrangea: https://www.pexels.com/photo/vibrant-hydrangea-in-rustic-terracotta-pot-40479129/
+- Protea and wildflowers: https://www.pexels.com/photo/vibrant-bouquet-featuring-protea-and-wildflowers-37520876/
+- Pastel gift bouquet: https://www.pexels.com/photo/close-up-of-a-bouquet-15868193/
+- Red roses: https://www.pexels.com/photo/a-bouquet-of-red-roses-6414329/
+- Tulips: https://www.pexels.com/photo/tulips-bouquet-in-vase-20242459/
+- Sunflowers: https://www.pexels.com/photo/a-sunflower-bouquet-14338854/
+- White flowers: https://www.pexels.com/photo/a-bouquet-of-white-flowers-and-greenery-27898541/
+- Hydrangea and rose: https://www.pexels.com/photo/bouquet-of-blooming-hydrangea-and-rose-6912850/
+
+These are illustrative product photos. The actual arrangement, flower varieties and colours should match the item supplied, or the product description should clearly explain seasonal substitutions. For best brand consistency, replace stock images with your own photos as new arrangements are made.
 
 ## Install on the Oracle VM
+
 Upload/extract this folder on the VM, then run from its root:
-```bash
-sudo bash deploy/install.sh
-```
-The installer does not edit Caddy, firewall rules, DNS, NASDAQ or ACF. It creates `/opt/bloomandgarden` and `bloomandgarden.service`. It backs up an existing `/opt/bloomandgarden` directory before replacing application files.
+
+    sudo bash deploy/install.sh
+
+The installer backs up an existing application directory and service unit, installs dependencies, preserves the SQLite database and uploaded image directory, and restarts only bloomandgarden.service. It does not edit Caddy, firewall rules, DNS, NASDAQ Scanner V2 or Auckland Smart Car Finder. The app listens only on 127.0.0.1:8761.
 
 ## Verify locally
-```bash
-curl -i http://127.0.0.1:8761/healthz
-curl -i http://127.0.0.1:8761/api/products
-```
 
-## Next deployment step
-After local verification, back up `/etc/nsv2-caddy/Caddyfile`, add a separate site block for `bloomandgarden.duckdns.org` proxying to `127.0.0.1:8761`, validate the candidate config, and arrange a controlled Caddy restart with rollback. Do not expose port 8761 publicly.
+    curl -i http://127.0.0.1:8761/healthz
+    curl -i http://127.0.0.1:8761/api/products
 
-## Configuration
-Database defaults to `/opt/bloomandgarden/data/store.db`. Keep database files out of source updates and back them up separately.
+## Stripe configuration
 
-Stripe credentials are read from the root-owned file `/etc/bloomandgarden.env`, loaded by systemd. The installer creates this file with mode 600 and does not overwrite it. Configure the following values there when the Stripe account is ready:
+Stripe-hosted card checkout and signed webhook verification are implemented but remain disabled until credentials are configured in /etc/bloomandgarden.env:
 
-```bash
-STRIPE_SECRET_KEY=sk_live_REPLACE_WITH_SECRET
-STRIPE_WEBHOOK_SECRET=whsec_REPLACE_WITH_SIGNING_SECRET
-```
+    STRIPE_SECRET_KEY=sk_live_REPLACE_WITH_SECRET
+    STRIPE_WEBHOOK_SECRET=whsec_REPLACE_WITH_SIGNING_SECRET
 
-Register `https://bloomandgarden.duckdns.org/api/stripe/webhook` as a Stripe webhook endpoint and subscribe to `checkout.session.completed` (and, if enabled, `checkout.session.async_payment_succeeded`). Never commit real credentials to GitHub.
+Register https://bloomandgarden.duckdns.org/api/stripe/webhook as a Stripe webhook endpoint and subscribe to checkout.session.completed. Never commit real credentials to GitHub. After configuration, restart only bloomandgarden.service.
 
-After configuring the file, restart only `bloomandgarden.service`.
+## Before accepting public orders
+
+Still required: real delivery fee rules, email confirmations, privacy/terms pages, spam/rate limiting, product stock and seasonal availability procedures, backup/restore testing, and a successful Stripe test-mode transaction. The website should not be described as fully production-ready until these are complete.
