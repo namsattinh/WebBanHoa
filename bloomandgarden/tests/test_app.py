@@ -16,10 +16,11 @@ os.environ.pop("STRIPE_SECRET_KEY", None)
 os.environ.pop("STRIPE_WEBHOOK_SECRET", None)
 
 from fastapi.testclient import TestClient
-from app.main import app
+from app.main import app, ADMIN_AUTH_PATH
 
 class StoreApiTests(unittest.TestCase):
     def setUp(self):
+        ADMIN_AUTH_PATH.unlink(missing_ok=True)
         self.client_context = TestClient(app)
         self.client = self.client_context.__enter__()
 
