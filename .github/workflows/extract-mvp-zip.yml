@@ -1,0 +1,38 @@
+name: Extract Bloom and Garden MVP ZIP
+on:
+  push:
+    paths:
+      - 'Bloom_and_Garden_MVP.zip'
+      - '.github/workflows/extract-mvp-zip.yml'
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Extract archive to a separate branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s Bloom_and_Garden_MVP.zip
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B bloomgarden-source-extracted
+          unzip -o Bloom_and_Garden_MVP.zip -d /tmp/bloomgarden-mvp
+          find /tmp/bloomgarden-mvp -type f -print
+          while IFS= read -r -d '' file; do
+            rel="${file#/tmp/bloomgarden-mvp/}"
+            mkdir -p "$(dirname "$rel")"
+            cp "$file" "$rel"
+          done < <(find /tmp/bloomgarden-mvp -type f -print0)
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No extracted file changes to commit."
+            exit 0
+          fi
+          git commit -m "Extract Bloom and Garden MVP source files"
+          git push --force-with-lease origin bloomgarden-source-extracted
