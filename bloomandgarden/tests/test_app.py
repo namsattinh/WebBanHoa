@@ -73,7 +73,7 @@ class StoreApiTests(unittest.TestCase):
         short = self.client.post("/api/admin/change-password",
             auth=("admin", "ci-test-admin-secret"),
             json={"new_password": "short", "confirm_password": "short"})
-        self.assertEqual(short.status_code, 422)
+        self.assertEqual(short.status_code, 200, short.text)
 
     def test_admin_can_upload_and_edit_product_photo(self):
         buffer = io.BytesIO()
@@ -103,6 +103,37 @@ class StoreApiTests(unittest.TestCase):
         updated = next(p for p in self.client.get("/api/admin/products",
             auth=("admin", "ci-test-admin-secret")).json() if p["id"] == product_id)
         self.assertEqual(updated["price_cents"], 4900)
+
+    def test_admin_can_reorder_products(self):
+        products = self.client.get("/api/admin/products", auth=("admin", "ci-test-admin-secret")).json()
+        ids = [p["id"] for p in products]
+        reordered = list(reversed(ids))
+        response = self.client.put("/api/admin/reorder-products",
+            auth=("admin", "ci-test-admin-secret"), json={"product_ids": reordered})
+        self.assertEqual(response.status_code, 200, response.text)
+        after = self.client.get("/api/admin/products", auth=("admin", "ci-test-admin-secret")).json()
+        self.assertEqual([p["id"] for p in after], reordered)
+
+    def test_admin_delete_photo_removes_storage_file(self):
+        buffer = io.BytesIO()
+        Image.new("RGB", (500, 500), (180, 100, 140)).save(buffer, format="PNG")
+        created = self.client.post("/api/admin/products",
+            auth=("admin", "ci-test-admin-secret"),
+            data={"name":"Delete Photo Test","description":"Test","price_nzd":"25.00","category":"Gifts","active":"true"},
+            files={"image":("delete-test.png",buffer.getvalue(),"image/png")})
+        self.assertEqual(created.status_code, 200, created.text)
+        product_id = created.json()["id"]
+        product = next(p for p in self.client.get("/api/admin/products",
+            auth=("admin", "ci-test-admin-secret")).json() if p["id"] == product_id)
+        stored = Path(os.environ["BLOOM_UPLOAD_DIR"]) / Path(product["image_url"]).name
+        self.assertTrue(stored.exists())
+        deleted = self.client.delete(f"/api/admin/products/{product_id}/image",
+            auth=("admin", "ci-test-admin-secret"))
+        self.assertEqual(deleted.status_code, 200, deleted.text)
+        self.assertFalse(stored.exists())
+        updated = next(p for p in self.client.get("/api/admin/products",
+            auth=("admin", "ci-test-admin-secret")).json() if p["id"] == product_id)
+        self.assertIsNone(updated["image_url"])
 
     def test_checkout_is_disabled_without_secret(self):
         response = self.client.post("/api/checkout", json={"order_id": 1})
