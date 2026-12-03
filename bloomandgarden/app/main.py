@@ -139,8 +139,8 @@ def require_admin(credentials: HTTPBasicCredentials = Depends(security)):
     return credentials.username
 
 class ChangePasswordRequest(BaseModel):
-    new_password: str = Field(min_length=12, max_length=128)
-    confirm_password: str = Field(min_length=12, max_length=128)
+    new_password: str = Field(min_length=1, max_length=128)
+    confirm_password: str = Field(min_length=1, max_length=128)
 
 @app.post("/api/admin/change-password")
 def change_admin_password(payload: ChangePasswordRequest, _: str = Depends(require_admin)):
