@@ -1,29 +1,49 @@
+import io
 import os
+import re
+import json
+import uuid
+import hmac
 import sqlite3
+from decimal import Decimal, InvalidOperation
 from contextlib import closing
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import FastAPI, HTTPException, Request, Depends, UploadFile, File, Form
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field
 
 BASE = Path(__file__).resolve().parent
 DB_PATH = Path(os.getenv("BLOOM_DB_PATH", "/opt/bloomandgarden/data/store.db"))
+UPLOAD_DIR = Path(os.getenv("BLOOM_UPLOAD_DIR", "/opt/bloomandgarden/uploads"))
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 CURRENCY = "nzd"
 
+def pexels(photo_id):
+    return f"https://images.pexels.com/photos/{photo_id}/pexels-photo-{photo_id}.jpeg?auto=compress&cs=tinysrgb&w=1000"
+
 PRODUCTS = [
-    ("seasonal-bouquet", "Seasonal Garden Bouquet", "A thoughtfully gathered bouquet of seasonal blooms.", 8900, "Seasonal"),
-    ("soft-romance", "Soft Romance", "Elegant roses and delicate seasonal textures.", 12900, "Bouquets"),
-    ("garden-colours", "Garden Colours", "A joyful mix inspired by the Auckland garden.", 9900, "Seasonal"),
-    ("potted-hydrangea", "Potted Hydrangea", "A beautiful living plant for home or patio.", 4500, "Plants"),
-    ("native-flora", "New Zealand Native Florals", "A natural arrangement celebrating Aotearoa.", 11500, "Bouquets"),
-    ("floral-gift", "The Little Floral Gift", "A petite arrangement for a thoughtful moment.", 5900, "Gifts"),
+    ("seasonal-bouquet", "Seasonal Garden Bouquet", "A fresh, joyful mix of seasonal blooms in a garden-inspired palette.", 8900, "Seasonal", pexels(28882160), "Studio Naae", "https://www.pexels.com/photo/elegant-pink-and-white-flower-bouquet-on-white-background-28882160/"),
+    ("soft-romance", "Soft Romance", "Blush roses and delicate textures, gathered for a graceful romantic gesture.", 12900, "Bouquets", pexels(36507068), "Irene Ästhetik", "https://www.pexels.com/photo/delicate-pink-roses-on-white-background-36507068/"),
+    ("garden-colours", "Garden Colours", "A bright, abundant bouquet of mixed flowers for a little everyday happiness.", 9900, "Seasonal", pexels(37020762), "Anastasiia Vy", "https://www.pexels.com/photo/vibrant-floral-bouquet-with-sunflower-and-roses-37020762/"),
+    ("potted-hydrangea", "Potted Hydrangea", "A generous white hydrangea plant in a pot, ready to brighten a home or patio.", 6500, "Plants", pexels(40479129), "Catherine Dempsey", "https://www.pexels.com/photo/vibrant-hydrangea-in-rustic-terracotta-pot-40479129/"),
+    ("native-flora", "Protea & Wildflower Bouquet", "Sculptural protea and seasonal wildflowers with natural, textural foliage.", 11500, "Bouquets", pexels(37520876), "Celia Ferreira", "https://www.pexels.com/photo/vibrant-bouquet-featuring-protea-and-wildflowers-37520876/"),
+    ("floral-gift", "The Little Floral Gift", "A petite pastel bouquet for a thoughtful thank-you or just-because moment.", 5900, "Gifts", pexels(15868193), "Hai Phan", "https://www.pexels.com/photo/close-up-of-a-bouquet-15868193/"),
+    ("red-rose-dozen", "One Dozen Red Roses", "Twelve classic red roses, beautifully presented for a timeless romantic gift.", 16000, "Roses", pexels(6414329), "Ella Wei", "https://www.pexels.com/photo/a-bouquet-of-red-roses-6414329/"),
+    ("tulip-time", "Premium Market Tulips", "A colourful bunch of fresh tulips, full of spring energy and natural movement.", 9000, "Seasonal", pexels(20242459), "Anh Nguyen", "https://www.pexels.com/photo/tulips-bouquet-in-vase-20242459/"),
+    ("sunflower-joy", "Sunflower Joy", "Golden sunflowers with a warm, cheerful presence for brightening any room.", 7900, "Seasonal", pexels(14338854), "Fatma DELİASLAN", "https://www.pexels.com/photo/a-sunflower-bouquet-14338854/"),
+    ("white-lily-elegance", "White Lily Elegance", "Elegant white lilies and fresh greenery in a refined, light arrangement.", 9500, "Bouquets", pexels(27898541), "juliane Monari", "https://www.pexels.com/photo/a-bouquet-of-white-flowers-and-greenery-27898541/"),
+    ("hydrangea-rose", "Hydrangea & Rose", "Lush hydrangeas and roses in a romantic arrangement with garden greenery.", 11900, "Bouquets", pexels(6912850), "Teona Swift", "https://www.pexels.com/photo/bouquet-of-blooming-hydrangea-and-rose-6912850/"),
 ]
 
-app = FastAPI(title="Bloom & Garden API", version="0.1.0")
+app = FastAPI(title="Bloom & Garden API", version="0.2.0")
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
+app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
+security = HTTPBasic(auto_error=False)
 
 def db():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -35,38 +55,35 @@ def init_db():
     with closing(db()) as conn:
         conn.execute("""CREATE TABLE IF NOT EXISTS orders (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            customer_name TEXT NOT NULL,
-            email TEXT NOT NULL,
-            phone TEXT,
-            delivery_address TEXT NOT NULL,
-            message TEXT,
-            items_json TEXT NOT NULL,
-            total_cents INTEGER NOT NULL,
-            status TEXT NOT NULL DEFAULT 'pending',
+            customer_name TEXT NOT NULL, email TEXT NOT NULL, phone TEXT,
+            delivery_address TEXT NOT NULL, message TEXT, items_json TEXT NOT NULL,
+            total_cents INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             payment_status TEXT NOT NULL DEFAULT 'unpaid',
-            stripe_session_id TEXT,
-            stripe_payment_intent_id TEXT
+            stripe_session_id TEXT, stripe_payment_intent_id TEXT
         )""")
-        count = conn.execute("SELECT COUNT(*) FROM products").fetchone()[0] if conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='products'"
-        ).fetchone() else 0
         conn.execute("""CREATE TABLE IF NOT EXISTS products (
             id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL,
-            price_cents INTEGER NOT NULL, category TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1
+            price_cents INTEGER NOT NULL, category TEXT NOT NULL,
+            active INTEGER NOT NULL DEFAULT 1,
+            image_url TEXT, image_credit TEXT, image_source_url TEXT
         )""")
-        # Safe additive migration for databases created by earlier MVP versions.
-        order_columns = {row["name"] for row in conn.execute("PRAGMA table_info(orders)")}
-        for column, definition in (
-            ("payment_status", "TEXT NOT NULL DEFAULT 'unpaid'"),
-            ("stripe_session_id", "TEXT"),
-            ("stripe_payment_intent_id", "TEXT"),
-        ):
-            if column not in order_columns:
-                conn.execute(f"ALTER TABLE orders ADD COLUMN {column} {definition}")
+        product_columns = {r["name"] for r in conn.execute("PRAGMA table_info(products)")}
+        for col, definition in (("image_url", "TEXT"), ("image_credit", "TEXT"), ("image_source_url", "TEXT")):
+            if col not in product_columns:
+                conn.execute(f"ALTER TABLE products ADD COLUMN {col} {definition}")
+        order_columns = {r["name"] for r in conn.execute("PRAGMA table_info(orders)")}
+        for col, definition in (("payment_status", "TEXT NOT NULL DEFAULT 'unpaid'"),
+                                ("stripe_session_id", "TEXT"), ("stripe_payment_intent_id", "TEXT")):
+            if col not in order_columns:
+                conn.execute(f"ALTER TABLE orders ADD COLUMN {col} {definition}")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_stripe_session ON orders(stripe_session_id) WHERE stripe_session_id IS NOT NULL")
         for p in PRODUCTS:
-            conn.execute("INSERT OR IGNORE INTO products(id,name,description,price_cents,category) VALUES(?,?,?,?,?)", p)
+            conn.execute("""INSERT OR IGNORE INTO products
+                (id,name,description,price_cents,category,image_url,image_credit,image_source_url)
+                VALUES(?,?,?,?,?,?,?,?)""", p)
+            conn.execute("""UPDATE products SET image_url=?, image_credit=?, image_source_url=?
+                WHERE id=? AND (image_url IS NULL OR image_url='')""", (p[5], p[6], p[7], p[0]))
         conn.commit()
 
 @app.on_event("startup")
@@ -77,6 +94,10 @@ def startup():
 def home():
     return FileResponse(BASE / "static" / "index.html")
 
+@app.get("/admin")
+def admin_home():
+    return FileResponse(BASE / "static" / "admin.html")
+
 @app.get("/healthz")
 def health():
     return {"status": "ok", "service": "bloomandgarden"}
@@ -84,8 +105,112 @@ def health():
 @app.get("/api/products")
 def products():
     with closing(db()) as conn:
-        rows = conn.execute("SELECT id,name,description,price_cents,category FROM products WHERE active=1 ORDER BY category,name").fetchall()
+        rows = conn.execute("""SELECT id,name,description,price_cents,category,image_url,image_credit
+            FROM products WHERE active=1 ORDER BY category,name""").fetchall()
         return [dict(r) for r in rows]
+
+def require_admin(credentials: HTTPBasicCredentials = Depends(security)):
+    expected_user = os.getenv("ADMIN_USERNAME", "admin")
+    expected_password = os.getenv("ADMIN_PASSWORD", "")
+    if not expected_password:
+        raise HTTPException(503, "Store admin password has not been configured.")
+    if not credentials or not (
+        hmac.compare_digest(credentials.username, expected_user) and
+        hmac.compare_digest(credentials.password, expected_password)
+    ):
+        raise HTTPException(401, "Admin sign-in required.", headers={"WWW-Authenticate": "Basic"})
+    return credentials.username
+
+def save_product_image(upload: UploadFile):
+    raw = upload.file.read(8 * 1024 * 1024 + 1)
+    if not raw or len(raw) > 8 * 1024 * 1024:
+        raise HTTPException(413, "Image must be smaller than 8 MB.")
+    try:
+        with Image.open(io.BytesIO(raw)) as probe:
+            if probe.format not in ("JPEG", "PNG", "WEBP"):
+                raise HTTPException(415, "Please upload a JPG, PNG or WebP image.")
+            if probe.width < 200 or probe.height < 200 or probe.width > 10000 or probe.height > 10000:
+                raise HTTPException(400, "Image dimensions must be between 200 and 10,000 pixels.")
+            probe.verify()
+        with Image.open(io.BytesIO(raw)) as source:
+            image = ImageOps.exif_transpose(source).convert("RGB")
+            image.thumbnail((1800, 1800))
+            name = uuid.uuid4().hex + ".webp"
+            image.save(UPLOAD_DIR / name, "WEBP", quality=84, method=6)
+        return "/uploads/" + name
+    except (UnidentifiedImageError, OSError):
+        raise HTTPException(400, "The uploaded image could not be read.")
+
+def price_to_cents(value: str):
+    try:
+        amount = Decimal(value)
+    except InvalidOperation:
+        raise HTTPException(400, "Enter a valid NZD price.")
+    if amount <= 0 or amount > 5000:
+        raise HTTPException(400, "Price must be between NZ$0.01 and NZ$5,000.")
+    return int((amount * 100).quantize(Decimal("1")))
+
+@app.get("/api/admin/products")
+def admin_products(_: str = Depends(require_admin)):
+    with closing(db()) as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT * FROM products ORDER BY active DESC,category,name"
+        ).fetchall()]
+
+@app.post("/api/admin/products")
+def admin_create_product(
+    name: str = Form(...), description: str = Form(""),
+    price_nzd: str = Form(...), category: str = Form("Bouquets"),
+    active: bool = Form(True), image: Optional[UploadFile] = File(None),
+    _: str = Depends(require_admin)
+):
+    name = name.strip()
+    if len(name) < 2 or len(name) > 120:
+        raise HTTPException(400, "Product name must be 2–120 characters.")
+    image_url = save_product_image(image) if image and image.filename else None
+    product_id = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:45] or uuid.uuid4().hex[:12]
+    product_id = product_id + "-" + uuid.uuid4().hex[:6]
+    with closing(db()) as conn:
+        conn.execute("""INSERT INTO products
+            (id,name,description,price_cents,category,active,image_url,image_credit,image_source_url)
+            VALUES(?,?,?,?,?,?,?,?,?)""",
+            (product_id, name, description.strip()[:1000], price_to_cents(price_nzd),
+             category.strip()[:60] or "Bouquets", int(active), image_url,
+             "Uploaded by Bloom & Garden" if image_url else None, None))
+        conn.commit()
+    return {"id": product_id, "ok": True}
+
+@app.put("/api/admin/products/{product_id}")
+def admin_update_product(
+    product_id: str, name: str = Form(...), description: str = Form(""),
+    price_nzd: str = Form(...), category: str = Form("Bouquets"),
+    active: bool = Form(True), image: Optional[UploadFile] = File(None),
+    _: str = Depends(require_admin)
+):
+    with closing(db()) as conn:
+        old = conn.execute("SELECT * FROM products WHERE id=?", (product_id,)).fetchone()
+        if not old:
+            raise HTTPException(404, "Product not found.")
+        image_url = old["image_url"]
+        credit, source = old["image_credit"], old["image_source_url"]
+        if image and image.filename:
+            image_url = save_product_image(image)
+            credit, source = "Uploaded by Bloom & Garden", None
+        conn.execute("""UPDATE products SET name=?,description=?,price_cents=?,category=?,
+            active=?,image_url=?,image_credit=?,image_source_url=? WHERE id=?""",
+            (name.strip()[:120], description.strip()[:1000], price_to_cents(price_nzd),
+             category.strip()[:60] or "Bouquets", int(active), image_url, credit, source, product_id))
+        conn.commit()
+    return {"id": product_id, "ok": True}
+
+@app.delete("/api/admin/products/{product_id}")
+def admin_deactivate_product(product_id: str, _: str = Depends(require_admin)):
+    with closing(db()) as conn:
+        cur = conn.execute("UPDATE products SET active=0 WHERE id=?", (product_id,))
+        conn.commit()
+        if not cur.rowcount:
+            raise HTTPException(404, "Product not found.")
+    return {"ok": True}
 
 class OrderItem(BaseModel):
     product_id: str
@@ -101,7 +226,6 @@ class OrderRequest(BaseModel):
 
 @app.post("/api/orders")
 def create_order(order: OrderRequest):
-    import json
     with closing(db()) as conn:
         ids = [item.product_id for item in order.items]
         placeholders = ",".join("?" for _ in ids)
@@ -117,8 +241,8 @@ def create_order(order: OrderRequest):
             line_total = product["price_cents"] * item.quantity
             total += line_total
             line_items.append({"product_id": item.product_id, "name": product["name"],
-                               "quantity": item.quantity, "unit_price_cents": product["price_cents"],
-                               "line_total_cents": line_total})
+                "quantity": item.quantity, "unit_price_cents": product["price_cents"],
+                "line_total_cents": line_total})
         cur = conn.execute("""INSERT INTO orders
             (customer_name,email,phone,delivery_address,message,items_json,total_cents)
             VALUES(?,?,?,?,?,?,?)""",
@@ -126,9 +250,8 @@ def create_order(order: OrderRequest):
              order.message, json.dumps(line_items), total))
         conn.commit()
         return {"order_id": cur.lastrowid, "status": "pending",
-                "payment_status": "unpaid", "checkout_available": bool(os.getenv("STRIPE_SECRET_KEY")),
-                "total_cents": total, "currency": CURRENCY,
-                "message": "Order received. We will contact you to confirm delivery and payment."}
+            "payment_status": "unpaid", "checkout_available": bool(os.getenv("STRIPE_SECRET_KEY")),
+            "total_cents": total, "currency": CURRENCY}
 
 class CheckoutRequest(BaseModel):
     order_id: int = Field(ge=1)
@@ -143,46 +266,29 @@ def create_checkout_session(payload: CheckoutRequest, request: Request):
     except ImportError:
         raise HTTPException(503, "Payment service is unavailable.")
     with closing(db()) as conn:
-        order = conn.execute(
-            "SELECT id,email,total_cents,status,payment_status,stripe_session_id FROM orders WHERE id=?",
-            (payload.order_id,)
-        ).fetchone()
+        order = conn.execute("SELECT id,email,status,payment_status FROM orders WHERE id=?", (payload.order_id,)).fetchone()
         if not order:
             raise HTTPException(404, "Order not found.")
-        if order["payment_status"] == "paid":
-            raise HTTPException(409, "This order has already been paid.")
-        if order["status"] == "cancelled":
+        if order["payment_status"] == "paid" or order["status"] == "cancelled":
             raise HTTPException(409, "This order is no longer payable.")
-        items = __import__("json").loads(conn.execute(
-            "SELECT items_json FROM orders WHERE id=?", (payload.order_id,)
-        ).fetchone()[0])
+        items = json.loads(conn.execute("SELECT items_json FROM orders WHERE id=?", (payload.order_id,)).fetchone()[0])
     stripe.api_key = secret_key
     origin = str(request.base_url).rstrip("/")
     try:
         session = stripe.checkout.Session.create(
-            mode="payment",
-            payment_method_types=["card"],
-            line_items=[{
-                "price_data": {
-                    "currency": CURRENCY,
-                    "product_data": {"name": item["name"]},
-                    "unit_amount": item["unit_price_cents"],
-                },
-                "quantity": item["quantity"],
-            } for item in items],
-            customer_email=order["email"],
-            client_reference_id=str(order["id"]),
-            metadata={"order_id": str(order["id"])},
+            mode="payment", payment_method_types=["card"],
+            line_items=[{"price_data":{"currency":CURRENCY,"product_data":{"name":i["name"]},
+                "unit_amount":i["unit_price_cents"]},"quantity":i["quantity"]} for i in items],
+            customer_email=order["email"], client_reference_id=str(order["id"]),
+            metadata={"order_id":str(order["id"])},
             success_url=origin + "/?payment=success&session_id={CHECKOUT_SESSION_ID}",
-            cancel_url=origin + "/?payment=cancelled",
-        )
+            cancel_url=origin + "/?payment=cancelled")
     except Exception:
         raise HTTPException(502, "Unable to start secure checkout. Please contact the store.")
     with closing(db()) as conn:
-        conn.execute("UPDATE orders SET stripe_session_id=? WHERE id=?",
-                     (session.id, payload.order_id))
+        conn.execute("UPDATE orders SET stripe_session_id=? WHERE id=?", (session.id, payload.order_id))
         conn.commit()
-    return {"checkout_url": session.url, "session_id": session.id}
+    return {"checkout_url":session.url,"session_id":session.id}
 
 @app.post("/api/stripe/webhook")
 async def stripe_webhook(request: Request):
@@ -191,26 +297,20 @@ async def stripe_webhook(request: Request):
         raise HTTPException(503, "Payment webhook is not configured.")
     try:
         import stripe
-        event = stripe.Webhook.construct_event(
-            await request.body(),
-            request.headers.get("stripe-signature", ""),
-            webhook_secret,
-        )
+        event = stripe.Webhook.construct_event(await request.body(),
+            request.headers.get("stripe-signature", ""), webhook_secret)
     except ImportError:
         raise HTTPException(503, "Payment service is unavailable.")
     except Exception:
         raise HTTPException(400, "Invalid payment webhook.")
-    if event["type"] in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
+    if event["type"] in ("checkout.session.completed","checkout.session.async_payment_succeeded"):
         session = event["data"]["object"]
         if session.get("payment_status") == "paid":
-            order_id = (session.get("metadata") or {}).get("order_id") or session.get("client_reference_id")
-            if order_id and str(order_id).isdigit():
+            oid = (session.get("metadata") or {}).get("order_id") or session.get("client_reference_id")
+            if oid and str(oid).isdigit():
                 with closing(db()) as conn:
-                    conn.execute(
-                        """UPDATE orders SET payment_status='paid', status='confirmed',
-                           stripe_payment_intent_id=?
-                           WHERE id=? AND stripe_session_id=?""",
-                        (session.get("payment_intent"), int(order_id), session.get("id"))
-                    )
+                    conn.execute("""UPDATE orders SET payment_status='paid',status='confirmed',
+                        stripe_payment_intent_id=? WHERE id=? AND stripe_session_id=?""",
+                        (session.get("payment_intent"),int(oid),session.get("id")))
                     conn.commit()
-    return {"received": True}
+    return {"received":True}
