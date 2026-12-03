@@ -15,9 +15,9 @@ fi
 if ! grep -q '^ADMIN_PASSWORD=.' /etc/bloomandgarden.env; then
   ADMIN_PASSWORD="$(openssl rand -hex 18)"
   if ! grep -q '^ADMIN_USERNAME=' /etc/bloomandgarden.env; then
-    printf '\\nADMIN_USERNAME=admin' >> /etc/bloomandgarden.env
+    printf '\nADMIN_USERNAME=admin' >> /etc/bloomandgarden.env
   fi
-  printf '\\nADMIN_PASSWORD=%s\\n' "$ADMIN_PASSWORD" >> /etc/bloomandgarden.env
+  printf '\nADMIN_PASSWORD=%s\n' "$ADMIN_PASSWORD" >> /etc/bloomandgarden.env
   chmod 600 /etc/bloomandgarden.env
   echo "=============================================="
   echo "Bloom & Garden admin username: admin"
