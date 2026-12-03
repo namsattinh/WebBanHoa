@@ -4,6 +4,8 @@ import re
 import json
 import uuid
 import hmac
+import hashlib
+import secrets
 import sqlite3
 from decimal import Decimal, InvalidOperation
 from contextlib import closing
@@ -19,6 +21,7 @@ from pydantic import BaseModel, Field
 
 BASE = Path(__file__).resolve().parent
 DB_PATH = Path(os.getenv("BLOOM_DB_PATH", "/opt/bloomandgarden/data/store.db"))
+ADMIN_AUTH_PATH = DB_PATH.parent / "admin_auth.json"
 UPLOAD_DIR = Path(os.getenv("BLOOM_UPLOAD_DIR", "/opt/bloomandgarden/uploads"))
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 CURRENCY = "nzd"
@@ -113,17 +116,57 @@ def products():
             FROM products WHERE active=1 ORDER BY category,name""").fetchall()
         return [dict(r) for r in rows]
 
+def _admin_password_matches(candidate: str) -> bool:
+    if ADMIN_AUTH_PATH.exists():
+        try:
+            stored = json.loads(ADMIN_AUTH_PATH.read_text(encoding="utf-8"))
+            salt = bytes.fromhex(stored["salt"])
+            expected = bytes.fromhex(stored["password_hash"])
+            actual = hashlib.pbkdf2_hmac("sha256", candidate.encode("utf-8"), salt, 310000)
+            return hmac.compare_digest(actual, expected)
+        except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
+            raise HTTPException(503, "Admin authentication storage is unavailable.")
+    expected_password = os.getenv("ADMIN_PASSWORD", "")
+    return bool(expected_password) and hmac.compare_digest(candidate, expected_password)
+
 def require_admin(credentials: HTTPBasicCredentials = Depends(security)):
     expected_user = os.getenv("ADMIN_USERNAME", "admin")
-    expected_password = os.getenv("ADMIN_PASSWORD", "")
-    if not expected_password:
-        raise HTTPException(503, "Store admin password has not been configured.")
     if not credentials or not (
         hmac.compare_digest(credentials.username, expected_user) and
-        hmac.compare_digest(credentials.password, expected_password)
+        _admin_password_matches(credentials.password)
     ):
         raise HTTPException(401, "Admin sign-in required.", headers={"WWW-Authenticate": "Basic"})
     return credentials.username
+
+class ChangePasswordRequest(BaseModel):
+    new_password: str = Field(min_length=12, max_length=128)
+    confirm_password: str = Field(min_length=12, max_length=128)
+
+@app.post("/api/admin/change-password")
+def change_admin_password(payload: ChangePasswordRequest, _: str = Depends(require_admin)):
+    if payload.new_password != payload.confirm_password:
+        raise HTTPException(400, "New passwords do not match.")
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", payload.new_password.encode("utf-8"), salt, 310000)
+    record = {"algorithm": "pbkdf2_sha256", "iterations": 310000,
+              "salt": salt.hex(), "password_hash": digest.hex()}
+    ADMIN_AUTH_PATH.parent.mkdir(parents=True, exist_ok=True)
+    temp_path = ADMIN_AUTH_PATH.with_suffix(".tmp")
+    try:
+        fd = os.open(temp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(record, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temp_path, 0o600)
+        os.replace(temp_path, ADMIN_AUTH_PATH)
+    except OSError:
+        try:
+            temp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise HTTPException(500, "Unable to save the new admin password.")
+    return {"ok": True, "message": "Admin password changed."}
 
 def save_product_image(upload: UploadFile):
     raw = upload.file.read(8 * 1024 * 1024 + 1)
