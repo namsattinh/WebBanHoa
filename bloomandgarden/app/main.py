@@ -43,7 +43,10 @@ def init_db():
             items_json TEXT NOT NULL,
             total_cents INTEGER NOT NULL,
             status TEXT NOT NULL DEFAULT 'pending',
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            payment_status TEXT NOT NULL DEFAULT 'unpaid',
+            stripe_session_id TEXT,
+            stripe_payment_intent_id TEXT
         )""")
         count = conn.execute("SELECT COUNT(*) FROM products").fetchone()[0] if conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='products'"
@@ -52,6 +55,16 @@ def init_db():
             id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL,
             price_cents INTEGER NOT NULL, category TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1
         )""")
+        # Safe additive migration for databases created by earlier MVP versions.
+        order_columns = {row["name"] for row in conn.execute("PRAGMA table_info(orders)")}
+        for column, definition in (
+            ("payment_status", "TEXT NOT NULL DEFAULT 'unpaid'"),
+            ("stripe_session_id", "TEXT"),
+            ("stripe_payment_intent_id", "TEXT"),
+        ):
+            if column not in order_columns:
+                conn.execute(f"ALTER TABLE orders ADD COLUMN {column} {definition}")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_stripe_session ON orders(stripe_session_id) WHERE stripe_session_id IS NOT NULL")
         for p in PRODUCTS:
             conn.execute("INSERT OR IGNORE INTO products(id,name,description,price_cents,category) VALUES(?,?,?,?,?)", p)
         conn.commit()
@@ -113,12 +126,91 @@ def create_order(order: OrderRequest):
              order.message, json.dumps(line_items), total))
         conn.commit()
         return {"order_id": cur.lastrowid, "status": "pending",
+                "payment_status": "unpaid", "checkout_available": bool(os.getenv("STRIPE_SECRET_KEY")),
                 "total_cents": total, "currency": CURRENCY,
                 "message": "Order received. We will contact you to confirm delivery and payment."}
 
+class CheckoutRequest(BaseModel):
+    order_id: int = Field(ge=1)
+
 @app.post("/api/checkout")
-def checkout_disabled():
-    # Stripe is intentionally not activated until the owner supplies server-side keys.
-    if not os.getenv("STRIPE_SECRET_KEY"):
-        raise HTTPException(503, "Online card checkout is not configured yet. Please submit an order request.")
-    raise HTTPException(501, "Stripe checkout integration is the next implementation step.")
+def create_checkout_session(payload: CheckoutRequest, request: Request):
+    secret_key = os.getenv("STRIPE_SECRET_KEY")
+    if not secret_key:
+        raise HTTPException(503, "Online card checkout is not configured yet.")
+    try:
+        import stripe
+    except ImportError:
+        raise HTTPException(503, "Payment service is unavailable.")
+    with closing(db()) as conn:
+        order = conn.execute(
+            "SELECT id,email,total_cents,status,payment_status,stripe_session_id FROM orders WHERE id=?",
+            (payload.order_id,)
+        ).fetchone()
+        if not order:
+            raise HTTPException(404, "Order not found.")
+        if order["payment_status"] == "paid":
+            raise HTTPException(409, "This order has already been paid.")
+        if order["status"] == "cancelled":
+            raise HTTPException(409, "This order is no longer payable.")
+        items = __import__("json").loads(conn.execute(
+            "SELECT items_json FROM orders WHERE id=?", (payload.order_id,)
+        ).fetchone()[0])
+    stripe.api_key = secret_key
+    origin = str(request.base_url).rstrip("/")
+    try:
+        session = stripe.checkout.Session.create(
+            mode="payment",
+            payment_method_types=["card"],
+            line_items=[{
+                "price_data": {
+                    "currency": CURRENCY,
+                    "product_data": {"name": item["name"]},
+                    "unit_amount": item["unit_price_cents"],
+                },
+                "quantity": item["quantity"],
+            } for item in items],
+            customer_email=order["email"],
+            client_reference_id=str(order["id"]),
+            metadata={"order_id": str(order["id"])},
+            success_url=origin + "/?payment=success&session_id={CHECKOUT_SESSION_ID}",
+            cancel_url=origin + "/?payment=cancelled",
+        )
+    except Exception:
+        raise HTTPException(502, "Unable to start secure checkout. Please contact the store.")
+    with closing(db()) as conn:
+        conn.execute("UPDATE orders SET stripe_session_id=? WHERE id=?",
+                     (session.id, payload.order_id))
+        conn.commit()
+    return {"checkout_url": session.url, "session_id": session.id}
+
+@app.post("/api/stripe/webhook")
+async def stripe_webhook(request: Request):
+    webhook_secret = os.getenv("STRIPE_WEBHOOK_SECRET")
+    if not webhook_secret:
+        raise HTTPException(503, "Payment webhook is not configured.")
+    try:
+        import stripe
+        event = stripe.Webhook.construct_event(
+            await request.body(),
+            request.headers.get("stripe-signature", ""),
+            webhook_secret,
+        )
+    except ImportError:
+        raise HTTPException(503, "Payment service is unavailable.")
+    except Exception:
+        raise HTTPException(400, "Invalid payment webhook.")
+    if event["type"] in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
+        session = event["data"]["object"]
+        if session.get("payment_status") == "paid":
+            order_id = (session.get("metadata") or {}).get("order_id") or session.get("client_reference_id")
+            if order_id and str(order_id).isdigit():
+                with closing(db()) as conn:
+                    conn.execute(
+                        """UPDATE orders SET payment_status='paid', status='confirmed',
+                           stripe_payment_intent_id=?
+                           WHERE id=? AND stripe_session_id=?""",
+                        (session.get("payment_intent"), int(order_id), session.get("id"))
+                    )
+                    conn.commit()
+    return {"received": True}
