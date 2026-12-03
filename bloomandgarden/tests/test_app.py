@@ -1,12 +1,16 @@
+import io
 import os
 import tempfile
 import unittest
 from pathlib import Path
+from PIL import Image
 
 DB_FILE = Path(tempfile.gettempdir()) / "bloomgarden-ci-test.db"
 if DB_FILE.exists():
     DB_FILE.unlink()
 os.environ["BLOOM_DB_PATH"] = str(DB_FILE)
+os.environ["ADMIN_USERNAME"] = "admin"
+os.environ["ADMIN_PASSWORD"] = "ci-test-admin-secret"
 os.environ.pop("STRIPE_SECRET_KEY", None)
 os.environ.pop("STRIPE_WEBHOOK_SECRET", None)
 
@@ -21,11 +25,12 @@ class StoreApiTests(unittest.TestCase):
     def tearDown(self):
         self.client_context.__exit__(None, None, None)
 
-    def test_health_and_seeded_catalogue(self):
+    def test_health_and_photo_catalogue(self):
         self.assertEqual(self.client.get("/healthz").status_code, 200)
         products = self.client.get("/api/products")
         self.assertEqual(products.status_code, 200)
-        self.assertEqual(len(products.json()), 6)
+        self.assertGreaterEqual(len(products.json()), 10)
+        self.assertTrue(all(p["image_url"] and p["image_source_url"] for p in products.json()))
 
     def test_order_uses_server_catalogue_prices(self):
         response = self.client.post("/api/orders", json={
@@ -37,6 +42,40 @@ class StoreApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["total_cents"], 25800)
         self.assertFalse(response.json()["checkout_available"])
+
+    def test_admin_requires_authentication(self):
+        self.assertEqual(self.client.get("/api/admin/products").status_code, 401)
+        response = self.client.get("/api/admin/products", auth=("admin", "ci-test-admin-secret"))
+        self.assertEqual(response.status_code, 200)
+
+    def test_admin_can_upload_and_edit_product_photo(self):
+        buffer = io.BytesIO()
+        Image.new("RGB", (500, 500), (190, 120, 150)).save(buffer, format="PNG")
+        created = self.client.post(
+            "/api/admin/products",
+            auth=("admin", "ci-test-admin-secret"),
+            data={"name": "CI Test Flower", "description": "Photo upload test",
+                  "price_nzd": "45.50", "category": "Bouquets", "active": "true"},
+            files={"image": ("test-flower.png", buffer.getvalue(), "image/png")}
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        product_id = created.json()["id"]
+        product = next(p for p in self.client.get("/api/admin/products",
+            auth=("admin", "ci-test-admin-secret")).json() if p["id"] == product_id)
+        self.assertTrue(product["image_url"].endswith(".webp"))
+        image_response = self.client.get(product["image_url"])
+        self.assertEqual(image_response.status_code, 200)
+        self.assertIn("image/webp", image_response.headers.get("content-type", ""))
+        edited = self.client.put(
+            f"/api/admin/products/{product_id}",
+            auth=("admin", "ci-test-admin-secret"),
+            data={"name": "CI Test Flower Updated", "description": "Updated",
+                  "price_nzd": "49.00", "category": "Seasonal", "active": "true"}
+        )
+        self.assertEqual(edited.status_code, 200, edited.text)
+        updated = next(p for p in self.client.get("/api/admin/products",
+            auth=("admin", "ci-test-admin-secret")).json() if p["id"] == product_id)
+        self.assertEqual(updated["price_cents"], 4900)
 
     def test_checkout_is_disabled_without_secret(self):
         response = self.client.post("/api/checkout", json={"order_id": 1})
