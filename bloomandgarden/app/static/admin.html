@@ -27,7 +27,7 @@ textarea.field{min-height:80px;resize:vertical}.btn{border:0;background:var(--gr
 <input type="hidden" id="productId">
 <label>Product name</label><input class="field" id="name" maxlength="120" required>
 <label>Description</label><textarea class="field" id="description" maxlength="1000"></textarea>
-<label>Price (NZD)</label><input class="field" id="price" type="number" min="0.01" max="5000" step="0.01" required>
+<label>Price (NZD)</label><input class="field" id="price" type="number" min="0.01" max="5000" step="0.01" inputmode="decimal" placeholder="e.g. 129.00" onfocus="this.select()" required><p class="muted">Type the full new price directly, then save.</p>
 <label>Category</label><select class="field" id="category"><option>Seasonal</option><option>Bouquets</option><option>Roses</option><option>Plants</option><option>Gifts</option><option>Native Flowers</option></select>
 <label><input type="checkbox" id="active" checked> Available in the online shop</label>
 <label>Upload / replace product photo (JPG, PNG or WebP, max 8 MB)</label><input class="field" id="image" type="file" accept="image/jpeg,image/png,image/webp">
