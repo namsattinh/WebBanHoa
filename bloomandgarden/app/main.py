@@ -82,8 +82,12 @@ def init_db():
             conn.execute("""INSERT OR IGNORE INTO products
                 (id,name,description,price_cents,category,image_url,image_credit,image_source_url)
                 VALUES(?,?,?,?,?,?,?,?)""", p)
-            conn.execute("""UPDATE products SET image_url=?, image_credit=?, image_source_url=?
-                WHERE id=? AND (image_url IS NULL OR image_url='')""", (p[5], p[6], p[7], p[0]))
+            # Apply the curated starter details only once, while a product has no photo yet.
+            # After an owner uploads a photo, later restarts will preserve all admin edits.
+            conn.execute("""UPDATE products SET name=?,description=?,price_cents=?,category=?,
+                image_url=?,image_credit=?,image_source_url=?
+                WHERE id=? AND (image_url IS NULL OR image_url='')""",
+                (p[1],p[2],p[3],p[4],p[5],p[6],p[7],p[0]))
         conn.commit()
 
 @app.on_event("startup")
