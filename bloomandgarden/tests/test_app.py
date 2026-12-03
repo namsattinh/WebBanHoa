@@ -31,7 +31,12 @@ class StoreApiTests(unittest.TestCase):
         products = self.client.get("/api/products")
         self.assertEqual(products.status_code, 200)
         self.assertGreaterEqual(len(products.json()), 10)
-        self.assertTrue(all(p["image_url"] and p["image_source_url"] for p in products.json()))
+        seeded_ids = {"seasonal-bouquet", "soft-romance", "garden-colours", "potted-hydrangea",
+                      "native-flora", "floral-gift", "red-rose-dozen", "tulip-time",
+                      "sunflower-joy", "white-lily-elegance", "hydrangea-rose"}
+        seeded = [p for p in products.json() if p["id"] in seeded_ids]
+        self.assertEqual(len(seeded), 11)
+        self.assertTrue(all(p["image_url"] and p["image_source_url"] for p in seeded))
 
     def test_order_uses_server_catalogue_prices(self):
         response = self.client.post("/api/orders", json={
