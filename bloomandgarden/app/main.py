@@ -270,7 +270,7 @@ def admin_deactivate_product(product_id: str, _: str = Depends(require_admin)):
 class ReorderProductsRequest(BaseModel):
     product_ids: list[str] = Field(min_length=1, max_length=500)
 
-@app.put("/api/admin/products/reorder")
+@app.put("/api/admin/reorder-products")
 def admin_reorder_products(payload: ReorderProductsRequest, _: str = Depends(require_admin)):
     if len(payload.product_ids) != len(set(payload.product_ids)):
         raise HTTPException(400, "Duplicate product IDs are not allowed.")
