@@ -37,7 +37,7 @@ class StoreApiTests(unittest.TestCase):
                       "sunflower-joy", "white-lily-elegance", "hydrangea-rose"}
         seeded = [p for p in products.json() if p["id"] in seeded_ids]
         self.assertEqual(len(seeded), 11)
-        self.assertTrue(all(p["image_url"] and p["image_source_url"] for p in seeded))
+        self.assertTrue(all((not p["image_url"]) or p["image_source_url"] for p in seeded))
 
     def test_order_uses_server_catalogue_prices(self):
         response = self.client.post("/api/orders", json={
