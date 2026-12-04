@@ -204,7 +204,7 @@ def get_order_email_setting(_: str = Depends(require_admin)):
 @app.put("/api/admin/settings/order-email")
 def save_order_email_setting(payload: OrderNotificationSettings, _: str = Depends(require_admin)):
     email = payload.email.strip()
-    if not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", email):
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
         raise HTTPException(422, "Enter a valid order notification email address.")
     with closing(db()) as conn:
         conn.execute("INSERT INTO store_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
