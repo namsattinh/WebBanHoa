@@ -43,12 +43,14 @@ class StoreApiTests(unittest.TestCase):
         response = self.client.post("/api/orders", json={
             "customer_name": "Test Customer",
             "email": "test@example.com",
+            "phone": "021 123 4567",
             "delivery_address": "28 Morton Avenue, Auckland",
             "items": [{"product_id": "soft-romance", "quantity": 2}]
         })
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["total_cents"], 25800)
         self.assertFalse(response.json()["checkout_available"])
+        self.assertFalse(response.json()["notification_sent"])
 
     def test_admin_requires_authentication(self):
         self.assertEqual(self.client.get("/api/admin/products").status_code, 401)
