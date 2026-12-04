@@ -7,6 +7,10 @@ import hmac
 import hashlib
 import secrets
 import sqlite3
+import logging
+import smtplib
+import ssl
+from email.message import EmailMessage
 from decimal import Decimal, InvalidOperation
 from contextlib import closing
 from pathlib import Path
@@ -25,6 +29,47 @@ ADMIN_AUTH_PATH = DB_PATH.parent / "admin_auth.json"
 UPLOAD_DIR = Path(os.getenv("BLOOM_UPLOAD_DIR", "/opt/bloomandgarden/uploads"))
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 CURRENCY = "nzd"
+logger = logging.getLogger("bloomandgarden.orders")
+
+
+def send_order_notification(order_id: int, customer_name: str, email: str, phone: str, address: str, message: Optional[str], items: list, total_cents: int) -> bool:
+    """Send the store an order email when SMTP settings are configured."""
+    required = ("SMTP_HOST", "SMTP_FROM_EMAIL", "ORDER_NOTIFICATION_EMAIL")
+    if not all(os.getenv(key) for key in required):
+        logger.warning("Order #%s saved, but email notification is not configured.", order_id)
+        return False
+    mail = EmailMessage()
+    mail["Subject"] = f"New Bloom & Garden order enquiry #{order_id}"
+    mail["From"] = os.environ["SMTP_FROM_EMAIL"]
+    mail["To"] = os.environ["ORDER_NOTIFICATION_EMAIL"]
+    mail["Reply-To"] = email
+    lines = [f"New order enquiry #{order_id}", "", f"Customer: {customer_name}", f"Email: {email}", f"Phone: {phone}", f"Delivery address: {address}", f"Customer message: {message or '—'}", "", "Order items:"]
+    for item in items:
+        lines.append(f"- {item['name']} x {item['quantity']} — NZ${item['line_total_cents'] / 100:.2f}")
+    lines.extend(["", f"Order total: NZ${total_cents / 100:.2f}", "", "This is an order enquiry. Please contact the customer to confirm availability, delivery and payment."])
+    mail.set_content("\n".join(lines))
+    host = os.environ["SMTP_HOST"]
+    port = int(os.getenv("SMTP_PORT", "587"))
+    username, password = os.getenv("SMTP_USERNAME"), os.getenv("SMTP_PASSWORD")
+    context = ssl.create_default_context()
+    try:
+        if os.getenv("SMTP_USE_SSL", "false").lower() in ("1", "true", "yes"):
+            with smtplib.SMTP_SSL(host, port, timeout=20, context=context) as server:
+                if username:
+                    server.login(username, password or "")
+                server.send_message(mail)
+        else:
+            with smtplib.SMTP(host, port, timeout=20) as server:
+                server.ehlo()
+                server.starttls(context=context)
+                server.ehlo()
+                if username:
+                    server.login(username, password or "")
+                server.send_message(mail)
+        return True
+    except Exception:
+        logger.exception("Failed to email notification for order #%s", order_id)
+        return False
 
 def pexels(photo_id):
     return f"https://images.pexels.com/photos/{photo_id}/pexels-photo-{photo_id}.jpeg?auto=compress&cs=tinysrgb&w=1000"
@@ -330,13 +375,15 @@ class OrderItem(BaseModel):
 class OrderRequest(BaseModel):
     customer_name: str = Field(min_length=2, max_length=120)
     email: str = Field(min_length=5, max_length=254)
-    phone: Optional[str] = Field(default=None, max_length=40)
+    phone: str = Field(min_length=7, max_length=40)
     delivery_address: str = Field(min_length=8, max_length=500)
     message: Optional[str] = Field(default=None, max_length=500)
     items: list[OrderItem] = Field(min_length=1, max_length=30)
 
 @app.post("/api/orders")
 def create_order(order: OrderRequest):
+    if not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", order.email):
+        raise HTTPException(422, "Enter a valid email address.")
     with closing(db()) as conn:
         ids = [item.product_id for item in order.items]
         placeholders = ",".join("?" for _ in ids)
@@ -360,9 +407,12 @@ def create_order(order: OrderRequest):
             (order.customer_name, order.email, order.phone, order.delivery_address,
              order.message, json.dumps(line_items), total))
         conn.commit()
-        return {"order_id": cur.lastrowid, "status": "pending",
-            "payment_status": "unpaid", "checkout_available": bool(os.getenv("STRIPE_SECRET_KEY")),
-            "total_cents": total, "currency": CURRENCY}
+        order_id = cur.lastrowid
+    notification_sent = send_order_notification(order_id, order.customer_name, order.email,
+        order.phone, order.delivery_address, order.message, line_items, total)
+    return {"order_id": order_id, "status": "pending",
+        "payment_status": "unpaid", "checkout_available": bool(os.getenv("STRIPE_SECRET_KEY")),
+        "notification_sent": notification_sent, "total_cents": total, "currency": CURRENCY}
 
 class CheckoutRequest(BaseModel):
     order_id: int = Field(ge=1)
