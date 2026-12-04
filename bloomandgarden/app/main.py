@@ -381,6 +381,16 @@ def admin_update_product(
                     old_path.unlink(missing_ok=True)
     return {"id": product_id, "ok": True}
 
+@app.post("/api/admin/products/{product_id}/restore")
+def admin_restore_product(product_id: str, _: str = Depends(require_admin)):
+    """Make a previously hidden product visible in the public shop again."""
+    with closing(db()) as conn:
+        cur = conn.execute("UPDATE products SET active=1 WHERE id=?", (product_id,))
+        conn.commit()
+        if not cur.rowcount:
+            raise HTTPException(404, "Product not found.")
+    return {"ok": True, "active": True}
+
 @app.delete("/api/admin/products/{product_id}")
 def admin_deactivate_product(product_id: str, _: str = Depends(require_admin)):
     with closing(db()) as conn:
