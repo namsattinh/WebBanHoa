@@ -5,6 +5,8 @@ A responsive flower storefront with a SQLite catalogue, NZD pricing, flower phot
 ## Storefront
 - Public catalogue with 11 starter products and flower photography
 - Prices displayed in NZD
+- Required checkout fields: customer name, email, phone number and delivery address (shown with red asterisks)
+- Optional SMTP notification email to the store when a customer submits an order enquiry; configure ORDER_NOTIFICATION_EMAIL, SMTP_HOST, SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD and SMTP_FROM_EMAIL in /etc/bloomandgarden.env. Until valid SMTP settings and a recipient inbox are configured, orders are saved in the database but no notification email is sent.
 - Shopping bag and order enquiry with server-side price calculation
 - Google Maps directions to 28 Morton Avenue, Forrest Hill, Auckland
 - /healthz service health endpoint
