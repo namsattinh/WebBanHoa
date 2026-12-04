@@ -52,6 +52,19 @@ class StoreApiTests(unittest.TestCase):
         self.assertFalse(response.json()["checkout_available"])
         self.assertFalse(response.json()["notification_sent"])
 
+    def test_admin_can_save_order_notification_email(self):
+        self.assertEqual(self.client.get("/api/admin/settings/order-email").status_code, 401)
+        saved = self.client.put("/api/admin/settings/order-email",
+            auth=("admin", "ci-test-admin-secret"), json={"email": "orders@example.com"})
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual(saved.json()["email"], "orders@example.com")
+        loaded = self.client.get("/api/admin/settings/order-email",
+            auth=("admin", "ci-test-admin-secret"))
+        self.assertEqual(loaded.json()["email"], "orders@example.com")
+        invalid = self.client.put("/api/admin/settings/order-email",
+            auth=("admin", "ci-test-admin-secret"), json={"email": "not-an-email"})
+        self.assertEqual(invalid.status_code, 422)
+
     def test_admin_requires_authentication(self):
         self.assertEqual(self.client.get("/api/admin/products").status_code, 401)
         response = self.client.get("/api/admin/products", auth=("admin", "ci-test-admin-secret"))
