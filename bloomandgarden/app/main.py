@@ -34,14 +34,15 @@ logger = logging.getLogger("bloomandgarden.orders")
 
 def send_order_notification(order_id: int, customer_name: str, email: str, phone: str, address: str, message: Optional[str], items: list, total_cents: int) -> bool:
     """Send the store an order email when SMTP settings are configured."""
-    required = ("SMTP_HOST", "SMTP_FROM_EMAIL", "ORDER_NOTIFICATION_EMAIL")
-    if not all(os.getenv(key) for key in required):
+    recipient = get_store_setting("order_notification_email") or os.getenv("ORDER_NOTIFICATION_EMAIL", "")
+    required = ("SMTP_HOST", "SMTP_FROM_EMAIL")
+    if not recipient or not all(os.getenv(key) for key in required):
         logger.warning("Order #%s saved, but email notification is not configured.", order_id)
         return False
     mail = EmailMessage()
     mail["Subject"] = f"New Bloom & Garden order enquiry #{order_id}"
     mail["From"] = os.environ["SMTP_FROM_EMAIL"]
-    mail["To"] = os.environ["ORDER_NOTIFICATION_EMAIL"]
+    mail["To"] = recipient
     mail["Reply-To"] = email
     lines = [f"New order enquiry #{order_id}", "", f"Customer: {customer_name}", f"Email: {email}", f"Phone: {phone}", f"Delivery address: {address}", f"Customer message: {message or '—'}", "", "Order items:"]
     for item in items:
@@ -101,6 +102,9 @@ def db():
 
 def init_db():
     with closing(db()) as conn:
+        conn.execute("""CREATE TABLE IF NOT EXISTS store_settings (
+            key TEXT PRIMARY KEY, value TEXT NOT NULL
+        )""")
         conn.execute("""CREATE TABLE IF NOT EXISTS orders (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             customer_name TEXT NOT NULL, email TEXT NOT NULL, phone TEXT,
@@ -184,6 +188,29 @@ def require_admin(credentials: HTTPBasicCredentials = Depends(security)):
     ):
         raise HTTPException(401, "Admin sign-in required.", headers={"WWW-Authenticate": "Basic"})
     return credentials.username
+
+def get_store_setting(key: str) -> Optional[str]:
+    with closing(db()) as conn:
+        row = conn.execute("SELECT value FROM store_settings WHERE key=?", (key,)).fetchone()
+        return row["value"] if row else None
+
+class OrderNotificationSettings(BaseModel):
+    email: str = Field(min_length=5, max_length=254)
+
+@app.get("/api/admin/settings/order-email")
+def get_order_email_setting(_: str = Depends(require_admin)):
+    return {"email": get_store_setting("order_notification_email") or os.getenv("ORDER_NOTIFICATION_EMAIL", "")}
+
+@app.put("/api/admin/settings/order-email")
+def save_order_email_setting(payload: OrderNotificationSettings, _: str = Depends(require_admin)):
+    email = payload.email.strip()
+    if not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", email):
+        raise HTTPException(422, "Enter a valid order notification email address.")
+    with closing(db()) as conn:
+        conn.execute("INSERT INTO store_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                     ("order_notification_email", email))
+        conn.commit()
+    return {"ok": True, "email": email}
 
 class ChangePasswordRequest(BaseModel):
     new_password: str = Field(min_length=1, max_length=128)
