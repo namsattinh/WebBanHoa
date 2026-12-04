@@ -150,6 +150,20 @@ class StoreApiTests(unittest.TestCase):
             auth=("admin", "ci-test-admin-secret")).json() if p["id"] == product_id)
         self.assertIsNone(updated["image_url"])
 
+    def test_deleted_starter_photo_stays_deleted_after_restart(self):
+        from app.main import init_db
+        product_id = "seasonal-bouquet"
+        product = next(p for p in self.client.get("/api/admin/products",
+            auth=("admin", "ci-test-admin-secret")).json() if p["id"] == product_id)
+        self.assertTrue(product["image_url"])
+        deleted = self.client.delete(f"/api/admin/products/{product_id}/image",
+            auth=("admin", "ci-test-admin-secret"))
+        self.assertEqual(deleted.status_code, 200, deleted.text)
+        init_db()
+        updated = next(p for p in self.client.get("/api/admin/products",
+            auth=("admin", "ci-test-admin-secret")).json() if p["id"] == product_id)
+        self.assertIsNone(updated["image_url"])
+
     def test_checkout_is_disabled_without_secret(self):
         response = self.client.post("/api/checkout", json={"order_id": 1})
         self.assertEqual(response.status_code, 503)
