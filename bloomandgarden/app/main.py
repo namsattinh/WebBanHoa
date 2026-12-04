@@ -382,7 +382,7 @@ class OrderRequest(BaseModel):
 
 @app.post("/api/orders")
 def create_order(order: OrderRequest):
-    if not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", order.email):
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", order.email):
         raise HTTPException(422, "Enter a valid email address.")
     with closing(db()) as conn:
         ids = [item.product_id for item in order.items]
