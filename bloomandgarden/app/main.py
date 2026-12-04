@@ -102,6 +102,11 @@ def db():
 
 def init_db():
     with closing(db()) as conn:
+        conn.execute("""CREATE TABLE IF NOT EXISTS admin_users (
+            username TEXT PRIMARY KEY COLLATE NOCASE,
+            salt TEXT NOT NULL, password_hash TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )""")
         conn.execute("""CREATE TABLE IF NOT EXISTS store_settings (
             key TEXT PRIMARY KEY, value TEXT NOT NULL
         )""")
@@ -181,13 +186,21 @@ def _admin_password_matches(candidate: str) -> bool:
     return bool(expected_password) and hmac.compare_digest(candidate, expected_password)
 
 def require_admin(credentials: HTTPBasicCredentials = Depends(security)):
-    expected_user = os.getenv("ADMIN_USERNAME", "admin")
-    if not credentials or not (
-        hmac.compare_digest(credentials.username, expected_user) and
-        _admin_password_matches(credentials.password)
-    ):
+    if not credentials:
         raise HTTPException(401, "Admin sign-in required.", headers={"WWW-Authenticate": "Basic"})
-    return credentials.username
+    username, password = credentials.username, credentials.password
+    expected_user = os.getenv("ADMIN_USERNAME", "admin")
+    if hmac.compare_digest(username, expected_user) and _admin_password_matches(password):
+        return username
+    with closing(db()) as conn:
+        row = conn.execute("SELECT salt,password_hash FROM admin_users WHERE username=? COLLATE NOCASE", (username,)).fetchone()
+    if row:
+        salt = bytes.fromhex(row["salt"])
+        expected = bytes.fromhex(row["password_hash"])
+        actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 310000)
+        if hmac.compare_digest(actual, expected):
+            return username
+    raise HTTPException(401, "Admin sign-in required.", headers={"WWW-Authenticate": "Basic"})
 
 def get_store_setting(key: str) -> Optional[str]:
     with closing(db()) as conn:
@@ -211,6 +224,31 @@ def save_order_email_setting(payload: OrderNotificationSettings, _: str = Depend
                      ("order_notification_email", email))
         conn.commit()
     return {"ok": True, "email": email}
+
+class CreateAdminRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=32)
+    password: str = Field(min_length=10, max_length=128)
+    confirm_password: str = Field(min_length=10, max_length=128)
+
+@app.post("/api/admin/users")
+def create_admin_user(payload: CreateAdminRequest, _: str = Depends(require_admin)):
+    username = payload.username.strip()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{2,31}", username):
+        raise HTTPException(400, "Username must be 3–32 characters and use only letters, numbers, dot, underscore or hyphen.")
+    if payload.password != payload.confirm_password:
+        raise HTTPException(400, "The passwords do not match.")
+    if not re.search(r"[A-Za-z]", payload.password) or not re.search(r"[0-9]", payload.password):
+        raise HTTPException(400, "Password must contain at least one letter and one number.")
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", payload.password.encode("utf-8"), salt, 310000)
+    try:
+        with closing(db()) as conn:
+            conn.execute("INSERT INTO admin_users(username,salt,password_hash) VALUES(?,?,?)",
+                         (username, salt.hex(), digest.hex()))
+            conn.commit()
+    except sqlite3.IntegrityError:
+        raise HTTPException(409, "That admin username already exists.")
+    return {"ok": True, "username": username}
 
 class ChangePasswordRequest(BaseModel):
     new_password: str = Field(min_length=1, max_length=128)
