@@ -139,3 +139,9 @@ Status per section 8: (1) committed to `bloomgarden-source-extracted` ✅ (2) CI
 - **Drag and drop (P0)**: rewritten with pointer events (mouse + touch + pen) from the handle only, drop indicator, edge auto-scroll, Escape to cancel, arrow-key reordering, rollback on API failure. Tested with real mouse drag (down and up, incl. auto-scroll), touch drag in a 390px phone layout, keyboard, simulated 500 error, reload persistence, storefront order.
 - **Photo frame (P0)**: root cause found in screenshots — CSS grid stretched a photo-less card to its neighbour's height, leaving a big blank box. Fixed with `align-items:start` (admin + storefront). Also: broken images remove frame and credit, storefront lazy-image bug fixed (lazy `<img>` inside `display:none` never loads in Chrome), `/` and `/admin` sent with `Cache-Control: no-store`. Tested uploaded, external, shared-file, broken-image, repeat delete, reload and app restart.
 - Not done in this pass: P1/P2 launch items (delivery fees, customer email confirmation, privacy/terms, rate limiting, stock workflow, backup/restore test, Stripe test transaction, SMTP end-to-end).
+
+### 9.1 Production deployment 2026-12-06 05:05 UTC
+- The user ran `deploy/install.sh` from `e888899` on the VM: service active, `/healthz` ok, "Caddy has NOT been changed".
+- Live check (Chrome): `/` and `/admin` now serve the new code with `Cache-Control: no-store`. Storefront: all 14 product images load, and "Vk chụp 1" (photo deleted) has no image area or credit.
+- Browsers that had the old HTML cached kept showing the old page (no images, stretched empty frame) until a hard reload (Ctrl+F5). After that one reload, no-store prevents this from happening again.
+- Admin behaviour on live was not verified by Claude (that needs an admin login); the user needs to check it after Ctrl+F5.
