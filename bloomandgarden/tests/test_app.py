@@ -233,6 +233,21 @@ class StoreApiTests(unittest.TestCase):
             "username": "ADMIN", "password": "whatever12", "confirm_password": "whatever12"})
         self.assertEqual(dup.status_code, 409)
 
+    def test_list_admin_users(self):
+        main = ("admin", "ci-test-admin-secret")
+        self.assertEqual(self.client.get("/api/admin/users").status_code, 401)
+        self.client.post("/api/admin/users", auth=main, json={
+            "username": "lister1", "password": "listerpass1", "confirm_password": "listerpass1"})
+        users = self.client.get("/api/admin/users", auth=main).json()
+        self.assertEqual(users[0], {"username": "admin", "role": "main", "created_at": None, "current": True})
+        lister = next(u for u in users if u["username"] == "lister1")
+        self.assertFalse(lister["current"])
+        self.assertTrue(all(set(u) == {"username", "role", "created_at", "current"} for u in users),
+                        "no password data may be returned")
+        as_lister = self.client.get("/api/admin/users", auth=("lister1", "listerpass1")).json()
+        self.assertTrue(next(u for u in as_lister if u["username"] == "lister1")["current"])
+        self.assertFalse(as_lister[0]["current"])
+
     def test_reset_admin_password_cli(self):
         from unittest import mock
         from app import reset_admin_password

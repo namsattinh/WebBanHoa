@@ -223,6 +223,57 @@ class AdminBrowserTests(unittest.TestCase):
             body:JSON.stringify({new_password:p,confirm_password:p})}).then(r=>r.status)""", PASSWORD)
         (self.db_path.parent / "admin_auth.json").unlink(missing_ok=True)
 
+    def test_show_password_checkbox_reveals_for_10_seconds(self):
+        self.page.clock.install()
+        self.page.goto(self.base + "/admin")
+        self.assertEqual(self.page.locator("input[type=password]").count(), 5)
+        self.assertEqual(self.page.locator(".show-pw input[type=checkbox]").count(), 5)
+        self.page.fill("#password", "secret value")
+        self.page.check("#passwordShow")
+        self.assertEqual(self.page.get_attribute("#password", "type"), "text")
+        self.assertIn("10s", self.page.text_content("label:has(#passwordShow)"))
+        self.page.clock.run_for(9000)
+        self.assertEqual(self.page.get_attribute("#password", "type"), "text")
+        self.page.clock.run_for(1100)
+        self.assertEqual(self.page.get_attribute("#password", "type"), "password")
+        self.assertFalse(self.page.is_checked("#passwordShow"))
+        self.assertEqual(self.page.input_value("#password"), "secret value")
+        # Unchecking early masks at once.
+        self.page.check("#passwordShow")
+        self.page.uncheck("#passwordShow")
+        self.assertEqual(self.page.get_attribute("#password", "type"), "password")
+        # Settings password fields have their own toggles; form reset masks them.
+        self.page.fill("#password", PASSWORD)
+        self.page.click("#loginForm button[type=submit]")
+        self.page.wait_for_selector("#workspace:not(.hidden) #products .item")
+        self.page.click("#settingsBtn")
+        self.page.click("summary:has-text('Account security')")
+        for pid in ("newPassword", "confirmPassword", "registerPassword", "registerConfirmPassword"):
+            self.page.check(f"#{pid}Show")
+            self.assertEqual(self.page.get_attribute(f"#{pid}", "type"), "text")
+        self.page.evaluate("document.getElementById('registerAdminForm').reset()")
+        self.assertEqual(self.page.get_attribute("#registerPassword", "type"), "password")
+        self.page.clock.run_for(10100)
+        for pid in ("newPassword", "confirmPassword"):
+            self.assertEqual(self.page.get_attribute(f"#{pid}", "type"), "password")
+            self.assertFalse(self.page.is_checked(f"#{pid}Show"))
+
+    def test_account_security_lists_admin_accounts(self):
+        self.login()
+        self.page.click("#settingsBtn")
+        self.page.click("summary:has-text('Account security')")
+        self.page.wait_for_selector("#adminUsers li b")
+        self.assertIn("admin", self.page.text_content("#adminUsers"))
+        self.assertIn("Main admin", self.page.text_content("#adminUsers"))
+        self.page.fill("#registerUsername", "florist2")
+        self.page.fill("#registerPassword", "florist pass 22")
+        self.page.fill("#registerConfirmPassword", "florist pass 22")
+        self.page.click("#registerAdminForm button[type=submit]")
+        self.page.wait_for_function("document.querySelector('#adminUsers').textContent.includes('florist2')")
+        names = self.page.eval_on_selector_all("#adminUsers li b", "els => els.map(e => e.textContent)")
+        self.assertEqual(names[0], "admin")
+        self.assertIn("florist2", names)
+
     def test_remember_me_keeps_admin_signed_in_in_new_tab(self):
         self.login(remember=True)
         self.assertIsNotNone(self.page.evaluate("localStorage.getItem('bg_admin_auth')"))

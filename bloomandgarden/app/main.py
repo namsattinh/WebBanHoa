@@ -261,6 +261,19 @@ class CreateAdminRequest(BaseModel):
     password: str = Field(min_length=10, max_length=128)
     confirm_password: str = Field(min_length=10, max_length=128)
 
+@app.get("/api/admin/users")
+def list_admin_users(identity: str = Depends(require_admin)):
+    """List admin accounts (usernames only; never password data)."""
+    main_user = os.getenv("ADMIN_USERNAME", "admin").strip()
+    current = identity[3:] if identity.startswith("db:") else main_user
+    users = [{"username": main_user, "role": "main", "created_at": None,
+              "current": not identity.startswith("db:")}]
+    with closing(db()) as conn:
+        for row in conn.execute("SELECT username,created_at FROM admin_users ORDER BY created_at,username COLLATE NOCASE"):
+            users.append({"username": row["username"], "role": "admin", "created_at": row["created_at"],
+                          "current": identity.startswith("db:") and row["username"].casefold() == current.casefold()})
+    return users
+
 @app.post("/api/admin/users")
 def create_admin_user(payload: CreateAdminRequest, _: str = Depends(require_admin)):
     username = payload.username.strip()
