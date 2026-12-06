@@ -149,13 +149,17 @@ def init_db():
 def startup():
     init_db()
 
+# HTML pages must never be served from a stale browser/proxy cache, otherwise a browser can
+# keep running an outdated admin.html (old drag-and-drop / photo-frame code) after a deploy.
+NO_CACHE_HEADERS = {"Cache-Control": "no-store, max-age=0", "Pragma": "no-cache"}
+
 @app.get("/")
 def home():
-    return FileResponse(BASE / "static" / "index.html")
+    return FileResponse(BASE / "static" / "index.html", headers=NO_CACHE_HEADERS)
 
 @app.get("/admin")
 def admin_home():
-    return FileResponse(BASE / "static" / "admin.html")
+    return FileResponse(BASE / "static" / "admin.html", headers=NO_CACHE_HEADERS)
 
 @app.get("/healthz")
 def health():

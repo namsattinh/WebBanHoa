@@ -26,8 +26,9 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pytest httpx==0.28.1
+          pip install -r requirements.txt pytest httpx==0.28.1 playwright==1.65.3
+          python -m playwright install --with-deps chromium
       - name: Compile application
         run: python -m compileall -q app
-      - name: Run API tests
-        run: PYTHONPATH=. python -m unittest discover -s tests -v
+      - name: Run API and browser tests
+        run: PYTHONPATH=. BLOOM_REQUIRE_BROWSER_TESTS=1 python -m unittest discover -s tests -v

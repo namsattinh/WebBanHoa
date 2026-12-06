@@ -1,0 +1,437 @@
+"""Real-browser regression tests for the admin Home button, drag-and-drop reordering and
+complete photo-frame removal (admin + storefront).
+
+They start the real app with uvicorn on a temporary database/upload folder and drive
+Chromium through Playwright. Skipped automatically when Playwright or a browser is missing.
+Set BLOOM_CHROME_PATH to use a specific Chrome/Chromium binary.
+"""
+import io
+import os
+import socket
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import urllib.request
+from pathlib import Path
+
+from PIL import Image
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:  # pragma: no cover - CI installs playwright
+    sync_playwright = None
+
+ROOT = Path(__file__).resolve().parents[1]
+PASSWORD = "browser-test-secret"
+
+
+def _png_bytes(color=(200, 80, 120), size=(400, 300), fmt="PNG"):
+    buf = io.BytesIO()
+    Image.new("RGB", size, color).save(buf, fmt)
+    return buf.getvalue()
+
+
+def _free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+REQUIRE_BROWSER = os.getenv("BLOOM_REQUIRE_BROWSER_TESTS") == "1"  # set in CI: never skip silently
+
+
+@unittest.skipIf(sync_playwright is None and not REQUIRE_BROWSER, "playwright is not installed")
+class AdminBrowserTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.db_path = Path(cls.tmp.name) / "store.db"
+        cls.upload_dir = Path(cls.tmp.name) / "uploads"
+        cls.port = _free_port()
+        cls.base = f"http://127.0.0.1:{cls.port}"
+        cls.server = None
+        cls._start_server()
+        cls.pw = sync_playwright().start()
+        launch = {"headless": True}
+        if os.getenv("BLOOM_CHROME_PATH"):
+            launch["executable_path"] = os.environ["BLOOM_CHROME_PATH"]
+        try:
+            cls.browser = cls.pw.chromium.launch(**launch)
+        except Exception as exc:  # pragma: no cover
+            cls.pw.stop()
+            cls._stop_server()
+            if REQUIRE_BROWSER:
+                raise
+            raise unittest.SkipTest(f"Chromium not available: {exc}")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.pw.stop()
+        cls._stop_server()
+        cls.tmp.cleanup()
+
+    @classmethod
+    def _start_server(cls):
+        env = dict(os.environ, BLOOM_DB_PATH=str(cls.db_path), BLOOM_UPLOAD_DIR=str(cls.upload_dir),
+                   ADMIN_USERNAME="admin", ADMIN_PASSWORD=PASSWORD, PYTHONPATH=str(ROOT))
+        for key in ("STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "SMTP_HOST"):
+            env.pop(key, None)
+        cls.server = subprocess.Popen(
+            [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(cls.port)],
+            cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(100):
+            try:
+                urllib.request.urlopen(cls.base + "/healthz", timeout=1)
+                return
+            except OSError:
+                time.sleep(0.1)
+        raise RuntimeError("server did not start")
+
+    @classmethod
+    def _stop_server(cls):
+        if cls.server:
+            cls.server.terminate()
+            cls.server.wait(10)
+            cls.server = None
+
+    # ---------- helpers ----------
+    def setUp(self):
+        self.context = self.browser.new_context(viewport={"width": 1280, "height": 900})
+        # Starter products use external Pexels photos; serve a local stand-in so tests are
+        # deterministic and offline.
+        self.context.route("**/images.pexels.com/**", lambda route: route.fulfill(
+            status=200, content_type="image/png", body=_png_bytes()))
+        self.context.route("https://fonts.googleapis.com/**", lambda route: route.abort())
+        self.page = self.context.new_page()
+        self.page.on("dialog", lambda d: d.accept())
+
+    def tearDown(self):
+        self.context.close()
+
+    def sql(self, query, params=()):
+        with sqlite3.connect(self.db_path) as conn:
+            rows = conn.execute(query, params).fetchall()
+            conn.commit()
+            return rows
+
+    def api_order(self):
+        return [r[0] for r in self.sql("SELECT id FROM products ORDER BY sort_order,category,name")]
+
+    def login(self, remember=False, page=None):
+        page = page or self.page
+        page.goto(self.base + "/admin")
+        page.fill("#password", PASSWORD)
+        if remember:
+            page.check("#rememberMe")
+        page.click("#loginForm button[type=submit]")
+        page.wait_for_selector("#workspace:not(.hidden) #products .item")
+
+    def dom_order(self):
+        return self.page.eval_on_selector_all("#products .item", "els => els.map(e => e.dataset.productId)")
+
+    def drag(self, source_id, target_id, side):
+        handle = self.page.locator(f'.item[data-product-id="{source_id}"] .drag-handle')
+        target = self.page.locator(f'.item[data-product-id="{target_id}"]')
+        handle.scroll_into_view_if_needed()
+        hb = handle.bounding_box()
+        self.page.mouse.move(hb["x"] + hb["width"] / 2, hb["y"] + hb["height"] / 2)
+        self.page.mouse.down()
+        self.page.mouse.move(hb["x"] + hb["width"] / 2 + 10, hb["y"] + hb["height"] / 2 + 10)
+        # Hold the pointer at the viewport edge so the page auto-scrolls to the target.
+        viewport_h = self.page.viewport_size["height"]
+        for _ in range(100):
+            tb = target.bounding_box()
+            if tb["y"] + tb["height"] / 2 < 90:
+                self.page.mouse.move(hb["x"], 2)
+            elif tb["y"] + tb["height"] / 2 > viewport_h - 90:
+                self.page.mouse.move(hb["x"], viewport_h - 2)
+            else:
+                break
+            self.page.wait_for_timeout(50)
+        hb = {"x": hb["x"], "y": 2 if tb["y"] < 0 else hb["y"], "width": 0, "height": 0}
+        tb = target.bounding_box()
+        x = tb["x"] + tb["width"] * (0.8 if side == "after" else 0.2)
+        y = tb["y"] + tb["height"] / 2
+        for i in range(1, 11):
+            self.page.mouse.move(hb["x"] + (x - hb["x"]) * i / 10, hb["y"] + (y - hb["y"]) * i / 10)
+        self.page.mouse.up()
+
+    # ---------- Home ----------
+    def test_home_returns_to_catalogue_without_losing_session(self):
+        self.login(remember=False)
+        self.page.evaluate("window.__noReload = 1")
+        self.page.click("#settingsBtn")
+        self.assertTrue(self.page.is_visible("#settingsPage"))
+        self.assertFalse(self.page.is_visible("#adminHome"))
+        self.page.click("#homeBtn")
+        self.page.wait_for_selector("#adminHome:not(.hidden)")
+        self.assertFalse(self.page.is_visible("#settingsPage"))
+        self.assertFalse(self.page.is_visible("#login"))
+        self.assertTrue(self.page.is_visible("#settingsBtn"))
+        self.assertEqual(self.page.evaluate("window.__noReload"), 1, "Home must not reload the page")
+        self.assertTrue(self.page.url.endswith("/admin"))
+        # Home from the catalogue itself keeps the dashboard.
+        self.page.click("#homeBtn")
+        self.assertTrue(self.page.is_visible("#adminHome"))
+        self.assertEqual(self.page.evaluate("window.__noReload"), 1)
+        # Remember me OFF: a reload in the same tab keeps the session, not persisted to localStorage.
+        self.assertIsNone(self.page.evaluate("localStorage.getItem('bg_admin_auth')"))
+        self.page.reload()
+        self.page.wait_for_selector("#workspace:not(.hidden) #products .item")
+        self.assertFalse(self.page.is_visible("#login"))
+        # A new tab/browser session with Remember me OFF must sign in again.
+        other = self.context.new_page()
+        other.goto(self.base + "/admin")
+        other.wait_for_selector("#login:not(.hidden)")
+        other.close()
+        # Logout then reload: login form, no session left.
+        self.page.click("#logoutBtn")
+        self.assertTrue(self.page.is_visible("#login"))
+        self.page.click("#homeBtn")  # Home on the login screen stays on the login screen
+        self.assertTrue(self.page.is_visible("#login"))
+        self.assertFalse(self.page.is_visible("#workspace"))
+        self.page.reload()
+        self.page.wait_for_selector("#login:not(.hidden)")
+        self.assertFalse(self.page.is_visible("#workspace"))
+
+    def test_remember_me_keeps_admin_signed_in_in_new_tab(self):
+        self.login(remember=True)
+        self.assertIsNotNone(self.page.evaluate("localStorage.getItem('bg_admin_auth')"))
+        other = self.context.new_page()
+        other.goto(self.base + "/admin")
+        other.wait_for_selector("#workspace:not(.hidden) #products .item")
+        other.click("#settingsBtn")
+        other.click("#homeBtn")
+        other.wait_for_selector("#adminHome:not(.hidden)")
+        other.click("#logoutBtn")
+        self.assertIsNone(other.evaluate("localStorage.getItem('bg_admin_auth')"))
+        other.close()
+
+    def test_admin_html_is_not_cached(self):
+        with urllib.request.urlopen(self.base + "/admin") as r:
+            self.assertIn("no-store", r.headers.get("Cache-Control", ""))
+        with urllib.request.urlopen(self.base + "/") as r:
+            self.assertIn("no-store", r.headers.get("Cache-Control", ""))
+
+    # ---------- Drag & drop ----------
+    def test_drag_and_drop_reorders_and_persists(self):
+        self.login()
+        start = self.dom_order()
+        self.assertEqual(start, self.api_order())
+        a, c = start[0], start[2]
+        self.drag(a, c, "after")
+        self.page.wait_for_function("document.querySelector('#reorderStatus').textContent.includes('saved')")
+        expected = start[1:3] + [a] + start[3:]
+        self.assertEqual(self.dom_order(), expected)
+        self.assertEqual(self.api_order(), expected)
+        # Drag upwards, drop before the first card.
+        last = expected[-1]
+        self.drag(last, expected[0], "before")
+        self.page.wait_for_function(
+            f"document.querySelector('#products .item').dataset.productId === '{last}' && !reorderInProgress")
+        self.assertEqual(self.page.text_content("#reorderStatus"), "New display order saved.")
+        expected = [last] + expected[:-1]
+        self.assertEqual(self.api_order(), expected)
+        self.page.reload()
+        self.page.wait_for_selector("#workspace:not(.hidden) #products .item")
+        self.assertEqual(self.dom_order(), expected)
+        # Storefront uses the same order for visible products.
+        visible = [p for p in expected if self.sql("SELECT active FROM products WHERE id=?", (p,))[0][0]]
+        self.page.goto(self.base + "/")
+        self.page.wait_for_selector("#products .product")
+        names = self.page.eval_on_selector_all("#products .product h3", "els => els.map(e => e.textContent)")
+        db_names = [self.sql("SELECT name FROM products WHERE id=?", (p,))[0][0] for p in visible]
+        self.assertEqual(names, db_names)
+
+    def test_drag_only_starts_from_handle_and_keyboard_works(self):
+        self.login()
+        start = self.dom_order()
+        # Dragging from the product title does nothing.
+        title = self.page.locator(f'.item[data-product-id="{start[0]}"] h3').bounding_box()
+        target = self.page.locator(f'.item[data-product-id="{start[2]}"]').bounding_box()
+        self.page.mouse.move(title["x"] + 5, title["y"] + 5)
+        self.page.mouse.down()
+        self.page.mouse.move(target["x"] + target["width"] * 0.8, target["y"] + 40, steps=10)
+        self.page.mouse.up()
+        self.page.wait_for_timeout(300)
+        self.assertEqual(self.dom_order(), start)
+        self.assertEqual(self.api_order(), start)
+        # Keyboard: focus handle, ArrowDown moves one position later.
+        self.page.focus(f'.item[data-product-id="{start[0]}"] .drag-handle')
+        self.page.keyboard.press("ArrowDown")
+        self.page.wait_for_function("document.querySelector('#reorderStatus').textContent.includes('saved')")
+        expected = [start[1], start[0]] + start[2:]
+        self.assertEqual(self.dom_order(), expected)
+        self.assertEqual(self.api_order(), expected)
+        # Focus stays on the moved handle so the user can keep pressing arrows.
+        self.assertEqual(self.page.evaluate(
+            "document.activeElement.closest('.item').dataset.productId"), start[0])
+        # Every admin control is still on every card.
+        for card in self.page.locator("#products .item").all():
+            self.assertEqual(card.locator(".drag-handle").count(), 1)
+            self.assertEqual(card.locator("button", has_text="Edit").count(), 1)
+            self.assertEqual(card.locator("button", has_text="Hide").count()
+                             + card.locator("button", has_text="Unhide").count(), 1)
+
+    def test_touch_drag_on_phone_layout(self):
+        self.context.close()
+        self.context = self.browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+        self.context.route("**/images.pexels.com/**", lambda route: route.fulfill(
+            status=200, content_type="image/png", body=_png_bytes()))
+        self.page = self.context.new_page()
+        self.login()
+        self.assertTrue(self.page.evaluate("document.querySelector('#products').classList.contains('one-col')"))
+        start = self.dom_order()
+        handle = self.page.locator(f'.item[data-product-id="{start[0]}"] .drag-handle')
+        handle.scroll_into_view_if_needed()
+        hb = handle.bounding_box()
+        target = self.page.locator(f'.item[data-product-id="{start[1]}"]')
+        cdp = self.context.new_cdp_session(self.page)
+        x, y = hb["x"] + 20, hb["y"] + hb["height"] / 2
+
+        def touch(kind, ty):
+            cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [] if kind == "touchEnd" else [{"x": x, "y": ty}]})
+
+        touch("touchStart", y)
+        ty = y
+        for _ in range(200):
+            tb = target.bounding_box()
+            goal = tb["y"] + tb["height"] * 0.8
+            if abs(goal - ty) < 15:
+                break
+            ty = max(5, min(ty + max(-15, min(15, goal - ty)), 839))
+            touch("touchMove", ty)
+            self.page.wait_for_timeout(16)
+        touch("touchMove", target.bounding_box()["y"] + target.bounding_box()["height"] * 0.8)
+        touch("touchEnd", 0)
+        self.page.wait_for_function("!reorderInProgress && document.querySelector('#reorderStatus').textContent.includes('saved')")
+        expected = [start[1], start[0]] + start[2:]
+        self.assertEqual(self.dom_order(), expected)
+        self.assertEqual(self.api_order(), expected)
+
+    def test_drag_failure_restores_previous_order(self):
+        self.login()
+        start = self.dom_order()
+        self.page.route("**/api/admin/reorder-products", lambda route: route.fulfill(
+            status=500, content_type="application/json", body='{"detail":"Simulated failure"}'))
+        self.drag(start[0], start[1], "after")
+        self.page.wait_for_function("document.querySelector('#reorderStatus').textContent.includes('Could not save order')")
+        self.assertIn("Simulated failure", self.page.text_content("#reorderStatus"))
+        self.assertEqual(self.dom_order(), start)
+        self.assertEqual(self.api_order(), start)
+        self.page.unroute("**/api/admin/reorder-products")
+        # Not stuck in a "saving" state: next drag works.
+        self.drag(start[0], start[1], "after")
+        self.page.wait_for_function("document.querySelector('#reorderStatus').textContent.includes('saved')")
+        self.assertEqual(self.api_order()[:2], [start[1], start[0]])
+
+    # ---------- Photo frame deletion ----------
+    def _upload_product(self, name):
+        self.login()
+        self.page.fill("#name", name)
+        self.page.fill("#price", "88")
+        self.page.set_input_files("#image", files=[{"name": "p.png", "mimeType": "image/png", "buffer": _png_bytes((10, 150, 60))}])
+        self.page.click("#productForm button[type=submit]")
+        self.page.wait_for_function("document.querySelector('#formStatus').textContent.includes('Photo updated')")
+        pid, url = self.sql("SELECT id,image_url FROM products WHERE name=?", (name,))[0]
+        self.assertTrue(url.startswith("/uploads/"))
+        return pid, url
+
+    def _assert_no_frame(self, pid):
+        card = self.page.locator(f'.item[data-product-id="{pid}"]')
+        self.assertEqual(card.locator(".item-photo-frame").count(), 0)
+        self.assertEqual(card.locator("img").count(), 0)
+        self.assertEqual(card.locator("button", has_text="Delete photo").count(), 0)
+        # Product itself and its actions remain.
+        self.assertEqual(card.locator("h3").count(), 1)
+        self.assertEqual(card.locator("button", has_text="Edit").count(), 1)
+
+    def test_delete_uploaded_photo_removes_whole_frame_everywhere(self):
+        pid, url = self._upload_product("Frame Test Uploaded")
+        card = self.page.locator(f'.item[data-product-id="{pid}"]')
+        self.assertEqual(card.locator(".item-photo-frame").count(), 1)
+        height_with_photo = card.bounding_box()["height"]
+        card.locator("button", has_text="Delete photo").click()
+        self.page.wait_for_function(
+            f"!document.querySelector('.item[data-product-id=\"{pid}\"] .item-photo-frame')")
+        self._assert_no_frame(pid)
+        # No reserved gap: the card itself shrinks (it is not stretched to its grid neighbour's height).
+        self.assertLess(card.bounding_box()["height"], height_with_photo - 100)
+        self.assertEqual(self.sql("SELECT image_url,image_credit,image_source_url FROM products WHERE id=?", (pid,))[0],
+                         (None, None, None))
+        self.assertFalse((self.upload_dir / Path(url).name).exists())
+        # Other products still have their photos.
+        self.assertGreater(self.page.locator("#products .item-photo-frame").count(), 0)
+        self.page.reload()
+        self.page.wait_for_selector("#workspace:not(.hidden) #products .item")
+        self._assert_no_frame(pid)
+        # Storefront: no product-art wrapper for this product, others still have one.
+        self.page.goto(self.base + "/")
+        self.page.wait_for_selector("#products .product")
+        prod = self.page.locator("#products .product", has=self.page.locator("h3", has_text="Frame Test Uploaded"))
+        self.assertEqual(prod.locator(".product-art").count(), 0)
+        self.assertEqual(prod.locator("img").count(), 0)
+        self.page.wait_for_function("document.querySelectorAll('#products .product-art.loaded').length >= 5")
+        with_photo = self.page.locator("#products .product", has=self.page.locator(".product-art.loaded")).first
+        self.assertLess(prod.bounding_box()["height"], with_photo.bounding_box()["height"] - 150,
+                        "storefront card without photo must not keep a blank photo-sized area")
+        # Photos of other products really load (regression: lazy images inside a hidden wrapper never loaded).
+        self.page.wait_for_function("document.querySelectorAll('#products .product-art.loaded').length >= 5")
+
+    def test_delete_external_photo_from_edit_form_and_survives_restart(self):
+        self.login()
+        pid = "red-rose-dozen"
+        self.page.locator(f'.item[data-product-id="{pid}"] button', has_text="Edit").click()
+        self.assertTrue(self.page.is_visible("#preview"))
+        self.assertEqual(self.page.text_content("#deleteImage"), "Remove product photo")
+        self.page.click("#deleteImage")
+        self.page.wait_for_function("document.querySelector('#formStatus').textContent.includes('Photo removed')")
+        self.assertFalse(self.page.is_visible("#preview"))
+        self.assertFalse(self.page.is_visible("#deleteImage"))
+        self._assert_no_frame(pid)
+        # Repeat delete is harmless.
+        status = self.page.evaluate(f"""fetch('/api/admin/products/{pid}/image',{{method:'DELETE',headers:{{Authorization:authHeader}}}}).then(r=>r.json())""")
+        self.assertEqual(status, {"ok": True, "deleted": False})
+        # Restart the app: the starter photo must not be seeded back.
+        type(self)._stop_server()
+        type(self)._start_server()
+        self.assertIsNone(self.sql("SELECT image_url FROM products WHERE id=?", (pid,))[0][0])
+        self.page.goto(self.base + "/admin")
+        self.page.wait_for_selector("#workspace:not(.hidden) #products .item")
+        self._assert_no_frame(pid)
+
+    def test_shared_upload_file_kept_while_still_referenced(self):
+        pid, url = self._upload_product("Shared Photo A")
+        self.sql("UPDATE products SET image_url=? WHERE id='tulip-time'", (url,))
+        self.page.reload()
+        self.page.wait_for_selector("#workspace:not(.hidden) #products .item")
+        self.page.locator(f'.item[data-product-id="{pid}"] button', has_text="Delete photo").click()
+        self.page.wait_for_function(
+            f"!document.querySelector('.item[data-product-id=\"{pid}\"] .item-photo-frame')")
+        self.assertTrue((self.upload_dir / Path(url).name).exists(), "file still used by tulip-time")
+        self.assertEqual(self.page.locator('.item[data-product-id="tulip-time"] .item-photo-frame').count(), 1)
+
+    def test_broken_image_leaves_no_empty_frame(self):
+        self.sql("UPDATE products SET image_url='/uploads/does-not-exist.webp' WHERE id='sunflower-joy'")
+        self.sql("UPDATE products SET image_url='https://images.pexels.com/broken.jpg' WHERE id='floral-gift'")
+        self.context.route("**/images.pexels.com/broken.jpg", lambda route: route.fulfill(status=404, body=""))
+        self.login()
+        for pid in ("sunflower-joy", "floral-gift"):
+            self.page.wait_for_function(
+                f"!document.querySelector('.item[data-product-id=\"{pid}\"] .item-photo-frame')")
+        self.page.goto(self.base + "/")
+        self.page.wait_for_selector("#products .product")
+        for name in self.sql("SELECT name FROM products WHERE id IN ('sunflower-joy','floral-gift')"):
+            prod = self.page.locator("#products .product", has=self.page.locator("h3", has_text=name[0]))
+            prod.locator("h3").wait_for()
+            self.page.wait_for_timeout(200)
+            self.assertEqual(prod.locator(".product-art").count(), 0)
+            self.assertEqual(prod.locator(".credit").count(), 0, "no photo credit for a photo that is not shown")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -21,7 +21,14 @@ The admin dashboard supports:
 - Edit products and prices
 - Hide products that are unavailable or out of season
 
-Uploaded photos are stored under /opt/bloomandgarden/uploads, separate from application source files, and survive application updates. Product management endpoints require HTTP Basic authentication; credentials are not stored in browser local storage.
+Uploaded photos are stored under /opt/bloomandgarden/uploads, separate from application source files, and survive application updates. Product management endpoints require HTTP Basic authentication. The browser keeps the sign-in in sessionStorage for the current tab only (so a reload does not log the admin out); it is written to localStorage only when "Remember me on this device" is ticked. Logout clears both.
+
+Admin usage notes:
+- **Home** returns to the admin catalogue inside the page (no reload, session kept). It never opens the public shop.
+- **Reorder**: drag a product by its ⋮⋮ handle (mouse, touch or pen) and drop it on the left/right (or top/bottom on phones) half of another product. Keyboard: focus the handle and use the arrow keys. Escape cancels a drag. The new order is saved via `PUT /api/admin/reorder-products`; if saving fails the previous order is restored.
+- **Delete photo** removes the photo and its whole frame. The product card shrinks; the storefront shows the product without any image area or photo credit.
+
+Tests: `PYTHONPATH=. python -m unittest discover -s tests -v`. Browser tests (`tests/test_browser.py`) need `pip install playwright` and `python -m playwright install chromium` (or `BLOOM_CHROME_PATH=/path/to/chrome`).
 
 ## Starter catalogue and price positioning
 
