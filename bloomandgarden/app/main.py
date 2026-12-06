@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.security import HTTPBasicCredentials
 import base64
 import binascii
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageEnhance, ImageFilter, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field
 
 BASE = Path(__file__).resolve().parent
@@ -30,11 +30,13 @@ DB_PATH = Path(os.getenv("BLOOM_DB_PATH", "/opt/bloomandgarden/data/store.db"))
 ADMIN_AUTH_PATH = DB_PATH.parent / "admin_auth.json"
 UPLOAD_DIR = Path(os.getenv("BLOOM_UPLOAD_DIR", "/opt/bloomandgarden/uploads"))
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+# Unedited copies of uploaded photos (private, not web-served) so enhancement never destroys originals.
+ORIGINALS_DIR = DB_PATH.parent / "photo-originals"
 CURRENCY = "nzd"
 logger = logging.getLogger("bloomandgarden.orders")
 
 
-def send_order_notification(order_id: int, customer_name: str, email: str, phone: str, address: str, message: Optional[str], items: list, total_cents: int) -> bool:
+def send_order_notification(order_id: int, customer_name: str, email: str, phone: str, address: str, message: Optional[str], items: list, total_cents: int, payment_method: str = "enquiry") -> bool:
     """Send the store an order email when SMTP settings are configured."""
     recipient = get_store_setting("order_notification_email") or os.getenv("ORDER_NOTIFICATION_EMAIL", "")
     required = ("SMTP_HOST", "SMTP_FROM_EMAIL")
@@ -49,6 +51,13 @@ def send_order_notification(order_id: int, customer_name: str, email: str, phone
     lines = [f"New order enquiry #{order_id}", "", f"Customer: {customer_name}", f"Email: {email}", f"Phone: {phone}", f"Delivery address: {address}", f"Customer message: {message or '—'}", "", "Order items:"]
     for item in items:
         lines.append(f"- {item['name']} x {item['quantity']} — NZ${item['line_total_cents'] / 100:.2f}")
+    gst = gst_for(sum(i["line_total_cents"] for i in items))
+    if gst:
+        lines.append(f"GST ({payment_settings()['gst_percent']:g}%): NZ${gst / 100:.2f}")
+    lines.extend(["", f"Payment: {PAYMENT_LABELS.get(payment_method, payment_method)}"])
+    if payment_method == "deposit_transfer":
+        dep = deposit_for(total_cents)
+        lines.append(f"Deposit due by bank transfer (reference BG{order_id}): NZ${dep / 100:.2f}; balance on delivery: NZ${(total_cents - dep) / 100:.2f}")
     lines.extend(["", f"Order total: NZ${total_cents / 100:.2f}", "", "This is an order enquiry. Please contact the customer to confirm availability, delivery and payment."])
     mail.set_content("\n".join(lines))
     host = os.environ["SMTP_HOST"]
@@ -156,7 +165,11 @@ def init_db():
                 conn.execute(f"ALTER TABLE products ADD COLUMN {col} {definition}")
         order_columns = {r["name"] for r in conn.execute("PRAGMA table_info(orders)")}
         for col, definition in (("payment_status", "TEXT NOT NULL DEFAULT 'unpaid'"),
-                                ("stripe_session_id", "TEXT"), ("stripe_payment_intent_id", "TEXT")):
+                                ("stripe_session_id", "TEXT"), ("stripe_payment_intent_id", "TEXT"),
+                                ("payment_method", "TEXT NOT NULL DEFAULT 'enquiry'"),
+                                ("deposit_cents", "INTEGER NOT NULL DEFAULT 0"),
+                                ("subtotal_cents", "INTEGER"), ("gst_cents", "INTEGER NOT NULL DEFAULT 0"),
+                                ("gst_percent", "REAL NOT NULL DEFAULT 0")):
             if col not in order_columns:
                 conn.execute(f"ALTER TABLE orders ADD COLUMN {col} {definition}")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_stripe_session ON orders(stripe_session_id) WHERE stripe_session_id IS NOT NULL")
@@ -340,6 +353,17 @@ def change_admin_password(payload: ChangePasswordRequest, identity: str = Depend
         write_main_admin_password(payload.new_password)
     return {"ok": True, "message": "Admin password changed."}
 
+def enhance_photo(image: Image.Image) -> Image.Image:
+    """Gentle 'photographer' finish: balanced levels, a touch more colour and crisp detail."""
+    image = ImageOps.autocontrast(image, cutoff=0.5, preserve_tone=True)
+    image = ImageEnhance.Color(image).enhance(1.08)
+    image = ImageEnhance.Contrast(image).enhance(1.04)
+    return image.filter(ImageFilter.UnsharpMask(radius=1.6, percent=60, threshold=3))
+
+def _save_original(image: Image.Image, name: str):
+    ORIGINALS_DIR.mkdir(parents=True, exist_ok=True)
+    image.save(ORIGINALS_DIR / name, "WEBP", quality=95, method=4)
+
 def save_product_image(upload: UploadFile):
     raw = upload.file.read(8 * 1024 * 1024 + 1)
     if not raw or len(raw) > 8 * 1024 * 1024:
@@ -355,7 +379,8 @@ def save_product_image(upload: UploadFile):
             image = ImageOps.exif_transpose(source).convert("RGB")
             image.thumbnail((1800, 1800))
             name = uuid.uuid4().hex + ".webp"
-            image.save(UPLOAD_DIR / name, "WEBP", quality=84, method=6)
+            _save_original(image, name)
+            enhance_photo(image).save(UPLOAD_DIR / name, "WEBP", quality=86, method=6)
         return "/uploads/" + name
     except (UnidentifiedImageError, OSError):
         raise HTTPException(400, "The uploaded image could not be read.")
@@ -443,6 +468,7 @@ def admin_update_product(
             if old_path.parent == UPLOAD_DIR.resolve() and old_path.is_file():
                 if not conn.execute("SELECT 1 FROM products WHERE image_url=? LIMIT 1", (previous_image_url,)).fetchone():
                     old_path.unlink(missing_ok=True)
+                    (ORIGINALS_DIR / old_path.name).unlink(missing_ok=True)
     return {"id": product_id, "ok": True}
 
 @app.post("/api/admin/products/{product_id}/restore")
@@ -475,6 +501,7 @@ def _delete_upload_if_unreferenced(conn, image_url: Optional[str]):
         return
     try:
         image_path.unlink()
+        (ORIGINALS_DIR / image_path.name).unlink(missing_ok=True)
     except OSError:
         logger.warning("Could not delete unused upload %s", image_path)
 
@@ -527,6 +554,7 @@ def admin_delete_product_image(product_id: str, _: str = Depends(require_admin))
                 if not referenced:
                     try:
                         image_path.unlink()
+                        (ORIGINALS_DIR / image_path.name).unlink(missing_ok=True)
                     except OSError:
                         raise HTTPException(500, "Photo reference cleared, but stored file could not be deleted.")
     return {"ok": True, "deleted": True}
@@ -542,11 +570,175 @@ class OrderRequest(BaseModel):
     delivery_address: str = Field(min_length=8, max_length=500)
     message: Optional[str] = Field(default=None, max_length=500)
     items: list[OrderItem] = Field(min_length=1, max_length=30)
+    payment_method: Optional[str] = Field(default=None, max_length=30)
+
+# ---------- Payment options ----------
+# Store policy: a deposit (default 10%) is paid by bank transfer when ordering; the balance is
+# paid on delivery/pickup by cash or bank transfer. Stripe card payment stays available in code
+# but is off unless the owner enables it and configures keys.
+PAYMENT_LABELS = {"deposit_transfer": "Bank transfer deposit, balance on delivery",
+                  "card": "Credit / debit card (Stripe)", "enquiry": "To be arranged"}
+
+def set_store_setting(key: str, value: str):
+    with closing(db()) as conn:
+        conn.execute("INSERT INTO store_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                     (key, value))
+        conn.commit()
+
+def payment_settings() -> dict:
+    raw = get_store_setting("payment_settings")
+    try:
+        data = json.loads(raw) if raw else {}
+    except json.JSONDecodeError:
+        data = {}
+    try:
+        pct = int(data.get("deposit_percent", 10))
+    except (TypeError, ValueError):
+        pct = 10
+    try:
+        gst = round(float(data.get("gst_percent", 0)), 2)
+    except (TypeError, ValueError):
+        gst = 0.0
+    return {
+        "gst_percent": min(50.0, max(0.0, gst)),
+        "deposit_percent": min(100, max(1, pct)),
+        "card_enabled": bool(data.get("card_enabled", False)),
+        "bank_name": str(data.get("bank_name", "")),
+        "account_name": str(data.get("account_name", "")),
+        "account_number": str(data.get("account_number", "")),
+        "instructions": str(data.get("instructions", "")),
+    }
+
+def enabled_payment_methods() -> list[str]:
+    cfg = payment_settings()
+    methods = []
+    if cfg["account_number"].strip():
+        methods.append("deposit_transfer")
+    if cfg["card_enabled"] and os.getenv("STRIPE_SECRET_KEY"):
+        methods.append("card")
+    return methods
+
+def gst_for(subtotal_cents: int) -> int:
+    """GST added on top of the catalogue prices, rounded to the nearest cent."""
+    rate = Decimal(str(payment_settings()["gst_percent"]))
+    return int((Decimal(subtotal_cents) * rate / 100).quantize(Decimal("1"), rounding="ROUND_HALF_UP"))
+
+def deposit_for(total_cents: int) -> int:
+    pct = payment_settings()["deposit_percent"]
+    return (total_cents * pct + 99) // 100  # round up to the cent
+
+def bank_details(order_id: Optional[int] = None) -> dict:
+    cfg = payment_settings()
+    details = {"bank_name": cfg["bank_name"], "account_name": cfg["account_name"],
+               "account_number": cfg["account_number"], "instructions": cfg["instructions"],
+               "deposit_percent": cfg["deposit_percent"]}
+    if order_id:
+        details["reference"] = f"BG{order_id}"
+    return details
+
+@app.get("/api/store-config")
+def store_config():
+    methods = enabled_payment_methods()
+    cfg = payment_settings()
+    return {"currency": CURRENCY, "deposit_percent": cfg["deposit_percent"], "gst_percent": cfg["gst_percent"],
+            "payment_methods": [{"id": m, "label": PAYMENT_LABELS[m]} for m in methods]}
+
+class PaymentSettingsRequest(BaseModel):
+    gst_percent: float = Field(default=0, ge=0, le=50)
+    deposit_percent: int = Field(default=10, ge=1, le=100)
+    card_enabled: bool = False
+    bank_name: str = Field(default="", max_length=80)
+    account_name: str = Field(default="", max_length=120)
+    account_number: str = Field(default="", max_length=40)
+    instructions: str = Field(default="", max_length=500)
+
+@app.get("/api/admin/settings/payments")
+def get_payment_settings(_: str = Depends(require_admin)):
+    return {**payment_settings(), "stripe_configured": bool(os.getenv("STRIPE_SECRET_KEY")),
+            "active_methods": enabled_payment_methods()}
+
+@app.put("/api/admin/settings/payments")
+def save_payment_settings(payload: PaymentSettingsRequest, _: str = Depends(require_admin)):
+    data = payload.model_dump()
+    data["gst_percent"] = round(data["gst_percent"], 2)
+    for key in ("bank_name", "account_name", "account_number", "instructions"):
+        data[key] = data[key].strip()
+    if data["account_number"] and not re.fullmatch(r"[0-9][0-9 \-]{6,38}[0-9]", data["account_number"]):
+        raise HTTPException(400, "Enter the bank account number using digits, spaces or hyphens (e.g. 12-3456-7890123-00).")
+    if data["account_number"] and not data["account_name"]:
+        raise HTTPException(400, "Enter the account name customers should see.")
+    set_store_setting("payment_settings", json.dumps(data))
+    return get_payment_settings(_)
+
+# ---------- Orders (admin) ----------
+ORDER_STATUSES = ("pending", "confirmed", "delivered", "cancelled")
+PAYMENT_STATUSES = ("unpaid", "deposit_paid", "paid", "refunded")
+
+@app.get("/api/admin/orders")
+def admin_orders(_: str = Depends(require_admin)):
+    with closing(db()) as conn:
+        rows = conn.execute("""SELECT id,customer_name,email,phone,delivery_address,message,items_json,
+            total_cents,deposit_cents,subtotal_cents,gst_cents,gst_percent,status,payment_status,payment_method,created_at FROM orders ORDER BY id DESC LIMIT 200""").fetchall()
+    result = []
+    for r in rows:
+        item = dict(r)
+        item["items"] = json.loads(item.pop("items_json") or "[]")
+        result.append(item)
+    return result
+
+class OrderUpdateRequest(BaseModel):
+    status: Optional[str] = None
+    payment_status: Optional[str] = None
+
+@app.put("/api/admin/orders/{order_id}")
+def admin_update_order(order_id: int, payload: OrderUpdateRequest, _: str = Depends(require_admin)):
+    if payload.status is not None and payload.status not in ORDER_STATUSES:
+        raise HTTPException(400, "Unknown order status.")
+    if payload.payment_status is not None and payload.payment_status not in PAYMENT_STATUSES:
+        raise HTTPException(400, "Unknown payment status.")
+    with closing(db()) as conn:
+        if not conn.execute("SELECT 1 FROM orders WHERE id=?", (order_id,)).fetchone():
+            raise HTTPException(404, "Order not found.")
+        if payload.status is not None:
+            conn.execute("UPDATE orders SET status=? WHERE id=?", (payload.status, order_id))
+        if payload.payment_status is not None:
+            conn.execute("UPDATE orders SET payment_status=? WHERE id=?", (payload.payment_status, order_id))
+        conn.commit()
+    return {"ok": True}
+
+# ---------- Photo enhancement for existing uploads ----------
+@app.post("/api/admin/photos/enhance-existing")
+def enhance_existing_photos(_: str = Depends(require_admin)):
+    """Apply the photo finish to uploaded photos that were uploaded before enhancement existed.
+    The current file is first kept as the private original, so this runs once per photo."""
+    enhanced = skipped = 0
+    with closing(db()) as conn:
+        urls = {r[0] for r in conn.execute("SELECT image_url FROM products WHERE image_url LIKE '/uploads/%'")}
+    for url in sorted(urls):
+        path = (UPLOAD_DIR / Path(url).name).resolve()
+        if path.parent != UPLOAD_DIR.resolve() or not path.is_file() or (ORIGINALS_DIR / path.name).exists():
+            skipped += 1
+            continue
+        try:
+            with Image.open(path) as source:
+                image = source.convert("RGB")
+            _save_original(image, path.name)
+            tmp = path.with_suffix(".tmp.webp")
+            enhance_photo(image).save(tmp, "WEBP", quality=86, method=6)
+            os.replace(tmp, path)
+            enhanced += 1
+        except (OSError, UnidentifiedImageError):
+            skipped += 1
+    return {"ok": True, "enhanced": enhanced, "skipped": skipped}
 
 @app.post("/api/orders")
 def create_order(order: OrderRequest):
     if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", order.email):
         raise HTTPException(422, "Enter a valid email address.")
+    methods = enabled_payment_methods()
+    payment_method = order.payment_method or (methods[0] if methods else "enquiry")
+    if order.payment_method is not None and order.payment_method not in methods:
+        raise HTTPException(400, "Please choose an available payment method.")
     with closing(db()) as conn:
         ids = [item.product_id for item in order.items]
         placeholders = ",".join("?" for _ in ids)
@@ -557,6 +749,7 @@ def create_order(order: OrderRequest):
         if len(catalog) != len(set(ids)):
             raise HTTPException(400, "One or more products are unavailable.")
         line_items, total = [], 0
+        deposit_cents = 0
         for item in order.items:
             product = catalog[item.product_id]
             line_total = product["price_cents"] * item.quantity
@@ -564,17 +757,29 @@ def create_order(order: OrderRequest):
             line_items.append({"product_id": item.product_id, "name": product["name"],
                 "quantity": item.quantity, "unit_price_cents": product["price_cents"],
                 "line_total_cents": line_total})
+        subtotal = total
+        gst_cents = gst_for(subtotal)
+        gst_percent = payment_settings()["gst_percent"]
+        total = subtotal + gst_cents
+        if payment_method == "deposit_transfer":
+            deposit_cents = deposit_for(total)
         cur = conn.execute("""INSERT INTO orders
-            (customer_name,email,phone,delivery_address,message,items_json,total_cents)
-            VALUES(?,?,?,?,?,?,?)""",
+            (customer_name,email,phone,delivery_address,message,items_json,total_cents,payment_method,deposit_cents,
+             subtotal_cents,gst_cents,gst_percent)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
             (order.customer_name, order.email, order.phone, order.delivery_address,
-             order.message, json.dumps(line_items), total))
+             order.message, json.dumps(line_items), total, payment_method, deposit_cents,
+             subtotal, gst_cents, gst_percent))
         conn.commit()
         order_id = cur.lastrowid
     notification_sent = send_order_notification(order_id, order.customer_name, order.email,
-        order.phone, order.delivery_address, order.message, line_items, total)
+        order.phone, order.delivery_address, order.message, line_items, total, payment_method)
     return {"order_id": order_id, "status": "pending",
-        "payment_status": "unpaid", "checkout_available": bool(os.getenv("STRIPE_SECRET_KEY")),
+        "payment_status": "unpaid", "payment_method": payment_method,
+        "subtotal_cents": subtotal, "gst_cents": gst_cents, "gst_percent": gst_percent,
+        "deposit_cents": deposit_cents, "balance_cents": total - deposit_cents,
+        "bank_transfer": bank_details(order_id) if payment_method == "deposit_transfer" else None,
+        "checkout_available": payment_method == "card" or (order.payment_method is None and bool(os.getenv("STRIPE_SECRET_KEY"))),
         "notification_sent": notification_sent, "total_cents": total, "currency": CURRENCY}
 
 class CheckoutRequest(BaseModel):
@@ -595,7 +800,10 @@ def create_checkout_session(payload: CheckoutRequest, request: Request):
             raise HTTPException(404, "Order not found.")
         if order["payment_status"] == "paid" or order["status"] == "cancelled":
             raise HTTPException(409, "This order is no longer payable.")
-        items = json.loads(conn.execute("SELECT items_json FROM orders WHERE id=?", (payload.order_id,)).fetchone()[0])
+        row = conn.execute("SELECT items_json,gst_cents FROM orders WHERE id=?", (payload.order_id,)).fetchone()
+        items = json.loads(row[0])
+        if row[1]:
+            items.append({"name": "GST", "unit_price_cents": row[1], "quantity": 1})
     stripe.api_key = secret_key
     origin = str(request.base_url).rstrip("/")
     try:

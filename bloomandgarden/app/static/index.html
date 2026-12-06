@@ -2,54 +2,245 @@
 <html lang="en-NZ">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Thoughtful seasonal flowers, luxury bouquets and living plants in Auckland.">
+<meta name="description" content="Seasonal bouquets, roses and living plants, hand-arranged in Forrest Hill and delivered across Auckland.">
 <title>Bloom & Garden | Flowers for thoughtful moments</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Jost:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
-:root{--ink:#26352d;--muted:#6d786f;--cream:#f8f6f0;--sage:#dce5d8;--green:#536b58;--line:#e7e4da;--white:#fff}
-*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--cream);color:var(--ink);font-family:'DM Sans',sans-serif}
-header{height:78px;padding:0 6vw;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);background:#fbfaf6;position:sticky;top:0;z-index:3}
-.brand{font-family:'Playfair Display',serif;font-size:25px;letter-spacing:.3px}.brand span{color:#8a9a7d}
-nav{display:flex;gap:28px;font-size:13px;color:var(--muted)}nav a{color:inherit;text-decoration:none}
-.cart{border:1px solid var(--line);padding:10px 15px;border-radius:30px;background:white;font:inherit;color:var(--ink);cursor:pointer}
-.hero{min-height:520px;padding:70px 9vw;display:grid;grid-template-columns:1fr 1fr;gap:5vw;align-items:center;background:linear-gradient(110deg,#f1f0e8,#e3e9df)}
-.eyebrow{text-transform:uppercase;letter-spacing:2.5px;font-size:11px;color:var(--green);font-weight:600}
-h1,h2,h3{font-family:'Playfair Display',serif;font-weight:500}h1{font-size:clamp(42px,5vw,66px);line-height:1.08;margin:18px 0}
-.hero p{color:#667168;line-height:1.8;max-width:460px;font-size:15px}
-.primary{display:inline-block;background:var(--green);color:white;padding:14px 23px;border:0;border-radius:3px;text-decoration:none;margin-top:17px;cursor:pointer;font:inherit}
-.hero-art{height:390px;border-radius:48% 48% 4px 4px;background:#dce5d8 url('https://images.pexels.com/photos/28882160/pexels-photo-28882160.jpeg?auto=compress&cs=tinysrgb&w=1200') center 42%/cover no-repeat;box-shadow:0 18px 55px #526b5830}
-section{padding:74px 7vw}.section-head{text-align:center;margin-bottom:38px}.section-head h2{font-size:40px;margin:10px 0}.section-head p{color:var(--muted)}
-.products{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;align-items:start}.product{background:white;border:1px solid var(--line);padding:12px;transition:transform .25s,box-shadow .25s}.product:hover{transform:translateY(-4px);box-shadow:0 14px 32px #26352d12}
-.product-art{display:none;height:285px;background:#e8e9df;overflow:hidden}.product-art.loaded{display:block}.product-art img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .5s}.product:hover .product-art.loaded img{transform:scale(1.035)}
-.product h3{font-size:22px;margin:17px 5px 7px}.product p{font-size:13px;line-height:1.65;color:var(--muted);min-height:44px;margin:0 5px}
-.credit{display:block;font-size:10px;color:#92998f;margin:8px 5px 0;text-decoration:none}.product-foot{display:flex;justify-content:space-between;align-items:center;margin:15px 5px 5px;font-weight:600}.add{border:1px solid var(--green);background:white;color:var(--green);padding:9px 13px;cursor:pointer}.add:hover{background:var(--green);color:white}
-.story{background:#e9ede5;display:grid;grid-template-columns:1fr 1fr;gap:7vw;align-items:center}.story h2{font-size:40px}.story p{color:var(--muted);line-height:1.9}
-footer{background:#26352d;color:#edf0e9;padding:42px 7vw;display:flex;justify-content:space-between;gap:30px;flex-wrap:wrap}footer p{color:#c2cbbf;font-size:13px;line-height:1.8}footer a{color:#dce5d8;font-size:12px}
-.modal{display:none;position:fixed;inset:0;background:#17231dcc;z-index:5;align-items:center;justify-content:center;padding:18px}.modal.open{display:flex}.panel{background:#fff;width:min(560px,100%);max-height:90vh;overflow:auto;padding:28px}.panel h2{margin-top:0}.field{display:block;width:100%;padding:12px;margin:7px 0 14px;border:1px solid var(--line);font:inherit}.cart-line{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}.required-star{color:#c62828;font-weight:700;margin-left:3px}.required-note{font-size:12px;color:var(--muted);margin:-4px 0 12px}.field:required:invalid:not(:focus){border-color:var(--line)}.field:required:focus:invalid{border-color:#c62828;outline-color:#c62828}
-@media(max-width:760px){nav{display:none}.hero{grid-template-columns:1fr;padding:55px 7vw}.hero-art{height:290px}.products{grid-template-columns:repeat(2,minmax(0,1fr))}.story{grid-template-columns:1fr}}
-@media(max-width:480px){.products{grid-template-columns:1fr}.product-art{height:320px}.hero-art{height:250px}}
-</style></head>
+:root{--ink:#1f2b24;--soft:#5e6a62;--muted:#8a938c;--cream:#faf7f2;--blush:#f3e6e1;--rose:#b5646a;--rose-d:#9a4f55;--sage:#e6ece3;--green:#3f5a47;--line:#e9e3da;--white:#fff;--radius:14px;--shadow:0 18px 50px rgba(31,43,36,.10)}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--cream);color:var(--ink);font-family:'Jost',system-ui,sans-serif;font-weight:400;-webkit-font-smoothing:antialiased}
+img{max-width:100%}button{font:inherit;color:inherit}a{color:inherit}
+.serif,h1,h2,h3{font-family:'Cormorant Garamond',Georgia,serif;font-weight:500;letter-spacing:.2px}
+.wrap{width:min(1240px,92vw);margin:0 auto}
+.announce{background:var(--green);color:#eef3ec;text-align:center;font-size:12.5px;letter-spacing:.6px;padding:9px 12px}
+header{position:sticky;top:0;z-index:20;background:rgba(250,247,242,.92);backdrop-filter:saturate(1.4) blur(10px);border-bottom:1px solid var(--line)}
+.bar{display:flex;align-items:center;justify-content:space-between;height:76px;gap:20px}
+.brand{font-family:'Cormorant Garamond',serif;font-size:30px;font-weight:600;text-decoration:none;letter-spacing:.4px}.brand em{font-style:italic;color:var(--rose)}
+nav.main{display:flex;gap:34px;font-size:13px;letter-spacing:1.6px;text-transform:uppercase}nav.main a{text-decoration:none;color:var(--soft);padding:6px 0;border-bottom:1px solid transparent}nav.main a:hover{color:var(--ink);border-color:var(--ink)}
+.bag-btn{display:inline-flex;align-items:center;gap:10px;border:1px solid var(--ink);background:transparent;border-radius:40px;padding:10px 18px;cursor:pointer;font-size:13px;letter-spacing:1px;text-transform:uppercase}.bag-btn:hover{background:var(--ink);color:#fff}
+.bag-count{display:inline-grid;place-items:center;min-width:22px;height:22px;border-radius:11px;background:var(--rose);color:#fff;font-size:12px;letter-spacing:0;padding:0 6px}
+.hero{display:grid;grid-template-columns:1.05fr 1fr;gap:56px;align-items:center;padding:64px 0 72px}
+.eyebrow{display:inline-block;font-size:12px;letter-spacing:3px;text-transform:uppercase;color:var(--rose);font-weight:500}
+.hero h1{font-size:clamp(44px,5.6vw,78px);line-height:1.02;margin:18px 0 20px}.hero h1 em{color:var(--rose)}
+.hero p.lead{font-size:17px;line-height:1.8;color:var(--soft);max-width:520px;font-weight:300}
+.cta-row{display:flex;gap:14px;flex-wrap:wrap;margin-top:28px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--ink);background:var(--ink);color:#fff;padding:15px 26px;border-radius:40px;text-decoration:none;cursor:pointer;font-size:13px;letter-spacing:1.5px;text-transform:uppercase;transition:background .2s,color .2s,transform .2s}.btn:hover{background:var(--rose-d);border-color:var(--rose-d)}
+.btn.ghost{background:transparent;color:var(--ink)}.btn.ghost:hover{background:var(--ink);color:#fff}.btn.block{width:100%}.btn[disabled]{opacity:.55;cursor:wait}
+.hero-media{position:relative}.hero-img{aspect-ratio:4/5;border-radius:220px 220px var(--radius) var(--radius);background:#e9e1d8 url('https://images.pexels.com/photos/28882160/pexels-photo-28882160.jpeg?auto=compress&cs=tinysrgb&w=1200') center 40%/cover no-repeat;box-shadow:var(--shadow)}
+.hero-badge{position:absolute;left:-28px;bottom:42px;background:#fff;border-radius:var(--radius);padding:18px 22px;box-shadow:var(--shadow);max-width:250px}.hero-badge b{font-family:'Cormorant Garamond',serif;font-size:22px;font-weight:600;display:block}.hero-badge span{font-size:13px;color:var(--soft)}
+.trust{border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:#fff}.trust .wrap{display:grid;grid-template-columns:repeat(4,1fr)}.trust div.item{padding:24px 18px;text-align:center;border-left:1px solid var(--line)}.trust div.item:first-child{border-left:0}.trust b{display:block;font-family:'Cormorant Garamond',serif;font-size:21px;font-weight:600;margin-bottom:4px}.trust span{font-size:13px;color:var(--soft)}
+section{padding:88px 0}.section-head{display:flex;align-items:end;justify-content:space-between;gap:24px;margin-bottom:30px;flex-wrap:wrap}.section-head h2{font-size:clamp(36px,4vw,52px);margin:8px 0 0;line-height:1.05}.section-head p{color:var(--soft);margin:10px 0 0;max-width:440px;line-height:1.7}
+.toolbar{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:28px}
+.chips{display:flex;gap:8px;flex-wrap:wrap}.chip{border:1px solid var(--line);background:#fff;border-radius:30px;padding:9px 16px;cursor:pointer;font-size:13px;color:var(--soft)}.chip:hover{border-color:var(--ink);color:var(--ink)}.chip.active{background:var(--ink);border-color:var(--ink);color:#fff}
+.sort{border:1px solid var(--line);background:#fff;border-radius:30px;padding:9px 14px;font:inherit;font-size:13px;color:var(--soft)}
+.products{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:34px 28px;align-items:start}
+.product{background:transparent;position:relative}
+.product-art{display:none;position:relative;aspect-ratio:4/5;border-radius:var(--radius);overflow:hidden;background:#efe9e1;cursor:zoom-in}.product-art.loaded{display:block}
+.product-art img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .7s cubic-bezier(.2,.7,.2,1)}.product:hover .product-art.loaded img{transform:scale(1.045)}
+.zoom-hint{position:absolute;right:12px;bottom:12px;background:rgba(255,255,255,.92);border-radius:30px;padding:7px 12px;font-size:12px;letter-spacing:.5px;opacity:0;transform:translateY(6px);transition:.25s}.product:hover .zoom-hint,.product-art:focus-visible .zoom-hint{opacity:1;transform:none}
+.product-body{padding:16px 4px 0}.product .cat{font-size:11px;letter-spacing:2.2px;text-transform:uppercase;color:var(--rose)}
+.product h3{font-size:26px;line-height:1.15;margin:6px 0 6px}.product p.desc{font-size:14px;line-height:1.65;color:var(--soft);margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:300}
+.credit{display:block;font-size:11px;color:var(--muted);margin-top:8px;text-decoration:none}
+.product-foot{display:flex;justify-content:space-between;align-items:center;margin-top:14px;gap:12px}.price{font-size:19px;font-weight:500;letter-spacing:.3px}
+.add{border:1px solid var(--ink);background:transparent;border-radius:30px;padding:10px 18px;cursor:pointer;font-size:12px;letter-spacing:1.4px;text-transform:uppercase;transition:.2s}.add:hover{background:var(--ink);color:#fff}.add.added{background:var(--green);border-color:var(--green);color:#fff}
+.empty{grid-column:1/-1;text-align:center;color:var(--soft);padding:40px}
+.steps{background:#fff}.steps-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:28px}.step{padding:28px;border:1px solid var(--line);border-radius:var(--radius);background:var(--cream)}.step .n{font-family:'Cormorant Garamond',serif;font-size:44px;color:var(--rose);line-height:1}.step h3{font-size:24px;margin:10px 0 8px}.step p{color:var(--soft);font-size:14px;line-height:1.7;margin:0}
+.story{display:grid;grid-template-columns:1fr 1fr;gap:64px;align-items:center}.story-img{aspect-ratio:5/4;border-radius:var(--radius);background:#e8e2d8 url('https://images.pexels.com/photos/6912850/pexels-photo-6912850.jpeg?auto=compress&cs=tinysrgb&w=1100') center/cover;box-shadow:var(--shadow)}.story h2{font-size:clamp(34px,4vw,50px);margin:10px 0 18px;line-height:1.08}.story p{color:var(--soft);line-height:1.9;font-weight:300}
+.visit{background:var(--sage)}.visit .wrap{display:flex;justify-content:space-between;align-items:center;gap:30px;flex-wrap:wrap}.visit h2{font-size:42px;margin:6px 0 8px}.visit p{color:var(--soft);margin:0;line-height:1.8}
+footer{background:var(--ink);color:#d6ddd6;padding:64px 0 28px}.foot-grid{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:40px}footer .brand{color:#fff}footer h4{font-size:12px;letter-spacing:2.2px;text-transform:uppercase;color:#fff;font-weight:500;margin:6px 0 14px}footer p,footer li{font-size:14px;line-height:1.9;color:#b9c3bb;margin:0}footer ul{list-style:none;padding:0;margin:0}footer a{color:#dfe6df;text-decoration:none}footer a:hover{text-decoration:underline}.legal{border-top:1px solid #34433a;margin-top:40px;padding-top:20px;font-size:12px;color:#8e9a91;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+/* Bag drawer */
+.scrim{position:fixed;inset:0;background:rgba(20,28,23,.45);opacity:0;pointer-events:none;transition:opacity .3s;z-index:40}.scrim.open{opacity:1;pointer-events:auto}
+.drawer{position:fixed;top:0;right:0;height:100%;width:min(480px,100%);background:#fff;z-index:41;transform:translateX(102%);transition:transform .35s cubic-bezier(.2,.7,.2,1);display:flex;flex-direction:column;box-shadow:-20px 0 60px rgba(0,0,0,.12)}.drawer.open{transform:none}
+.drawer-head{display:flex;justify-content:space-between;align-items:center;padding:22px 26px;border-bottom:1px solid var(--line)}.drawer-head h2{margin:0;font-size:30px}
+.icon-btn{border:0;background:transparent;font-size:26px;line-height:1;cursor:pointer;padding:6px 10px;border-radius:30px}.icon-btn:hover{background:var(--cream)}
+.drawer-body{flex:1;overflow:auto;padding:8px 26px 26px}.drawer-foot{border-top:1px solid var(--line);padding:18px 26px;background:#fff}
+.stepper{display:flex;gap:8px;font-size:11px;letter-spacing:1.6px;text-transform:uppercase;color:var(--muted);padding:14px 26px 0}.stepper span.on{color:var(--rose);font-weight:600}
+.cart-line{display:grid;grid-template-columns:72px 1fr auto;gap:14px;align-items:center;padding:16px 0;border-bottom:1px solid var(--line)}.cart-thumb{width:72px;height:88px;border-radius:10px;background:#efe9e1 center/cover}.cart-line h4{margin:0 0 4px;font-family:'Cormorant Garamond',serif;font-size:21px;font-weight:600}.cart-line .unit{font-size:13px;color:var(--soft)}
+.qty{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:30px;margin-top:8px}.qty button{border:0;background:none;width:30px;height:30px;cursor:pointer;font-size:16px}.qty span{min-width:22px;text-align:center;font-size:14px}.remove{border:0;background:none;color:var(--muted);font-size:12px;text-decoration:underline;cursor:pointer;margin-left:10px}
+.sum-row{display:flex;justify-content:space-between;margin:6px 0;font-size:15px}.sum-row.total{font-size:19px;font-weight:500;margin-top:10px}.note{font-size:12.5px;color:var(--soft);line-height:1.6;margin:8px 0 14px}
+.form-grid label{display:block;font-size:13px;color:var(--soft);margin:14px 0 6px}.field{display:block;width:100%;padding:13px 14px;border:1px solid var(--line);border-radius:10px;font:inherit;background:#fff}.field:focus{outline:2px solid #d8b9b5;border-color:var(--rose)}textarea.field{min-height:84px;resize:vertical}
+.required-star{color:#c62828;font-weight:600;margin-left:3px}.required-note{font-size:12px;color:var(--muted);margin:12px 0 0}
+.pay-options{display:grid;gap:10px;margin-top:8px}.pay-opt{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line);border-radius:12px;padding:14px;cursor:pointer}.pay-opt:has(input:checked){border-color:var(--rose);background:#fdf6f4}.pay-opt input{margin-top:3px;accent-color:var(--rose)}.pay-opt b{display:block;font-weight:500}.pay-opt small{color:var(--soft);font-size:12.5px;line-height:1.5}
+.alert{background:#fdf1ef;border:1px solid #f0d2cd;color:#8c3d3a;padding:12px 14px;border-radius:10px;font-size:14px;margin-top:12px}
+.done{text-align:center;padding:30px 4px}.done .tick{width:64px;height:64px;border-radius:50%;background:var(--sage);display:grid;place-items:center;margin:10px auto 16px;font-size:30px;color:var(--green)}.done h3{font-size:32px;margin:0 0 8px}.bank{text-align:left;background:var(--cream);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:18px 0;font-size:14px;line-height:1.9}.bank b{font-weight:500}
+/* Lightbox */
+.lightbox{position:fixed;inset:0;z-index:60;background:rgba(18,24,20,.97);display:none;flex-direction:column;color:#fff}.lightbox.open{display:flex}
+.lb-top{display:flex;justify-content:space-between;align-items:center;padding:14px 20px;gap:16px}.lb-top h3{margin:0;font-size:26px;color:#fff}.lb-top .lb-price{color:#e7c9c5;font-size:15px;margin-left:12px}
+.lb-stage{flex:1;position:relative;overflow:hidden;touch-action:none;cursor:grab}.lb-stage.dragging{cursor:grabbing}.lb-stage img{position:absolute;left:50%;top:50%;max-width:92%;max-height:92%;transform-origin:center center;user-select:none;-webkit-user-drag:none;will-change:transform}
+.lb-controls{display:flex;align-items:center;justify-content:center;gap:16px;padding:16px 20px 22px;flex-wrap:wrap}.lb-controls input[type=range]{width:min(360px,60vw);accent-color:#e7c9c5}.lb-btn{border:1px solid rgba(255,255,255,.4);background:transparent;color:#fff;border-radius:30px;min-width:40px;height:40px;padding:0 14px;cursor:pointer;font-size:16px}.lb-btn:hover{background:rgba(255,255,255,.12)}.lb-zoom-val{min-width:52px;text-align:center;font-size:14px}.lb-add{background:#fff;color:var(--ink);border-color:#fff;font-size:12px;letter-spacing:1.4px;text-transform:uppercase}
+.toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,20px);background:var(--ink);color:#fff;padding:12px 20px;border-radius:30px;font-size:14px;opacity:0;pointer-events:none;transition:.3s;z-index:70}.toast.show{opacity:1;transform:translate(-50%,0)}
+.lightbox.open ~ .toast{bottom:100px}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media(max-width:1000px){.products{grid-template-columns:repeat(2,minmax(0,1fr))}.hero{grid-template-columns:1fr}.hero-media{max-width:520px}.hero-badge{left:12px}.steps-grid{grid-template-columns:repeat(2,1fr)}.story{grid-template-columns:1fr}.trust .wrap{grid-template-columns:repeat(2,1fr)}.trust div.item:nth-child(3){border-left:0}nav.main{display:none}.foot-grid{grid-template-columns:1fr 1fr}}
+@media(max-width:560px){.products{grid-template-columns:1fr}.steps-grid{grid-template-columns:1fr}.hero{padding-top:36px}.foot-grid{grid-template-columns:1fr}.bar{height:66px}.brand{font-size:25px}.bag-btn .lbl{display:none}}
+</style>
+</head>
 <body>
-<header><div class="brand">Bloom <span>&</span> Garden</div><nav><a href="#collection">Collection</a><a href="#story">Our story</a><a href="#contact">Visit us</a></nav><button class="cart" onclick="openCart()">Bag (<span id="count">0</span>)</button></header>
+<div class="announce">Hand-arranged in Forrest Hill · Delivery across Auckland · Every bouquet can include a handwritten gift card</div>
+<header><div class="wrap bar">
+  <a class="brand" href="/">Bloom <em>&amp;</em> Garden</a>
+  <nav class="main" aria-label="Main"><a href="#collection">Shop</a><a href="#how">How to order</a><a href="#story">Our story</a><a href="#visit">Visit</a></nav>
+  <button class="bag-btn" type="button" onclick="openCart()" aria-label="Open shopping bag"><span class="lbl">Bag</span><span class="bag-count" id="count">0</span></button>
+</div></header>
 <main>
-<div class="hero"><div><div class="eyebrow">A little beauty, every day</div><h1>Flowers that feel<br>like coming home.</h1><p>Seasonal blooms, thoughtful bouquets and living plants, gathered with care in Auckland.</p><a class="primary" href="#collection">Explore the collection</a></div><div class="hero-art" role="img" aria-label="Soft pink and white flower bouquet"></div></div>
-<section id="collection"><div class="section-head"><div class="eyebrow">Made with nature in mind</div><h2>The collection</h2><p>Beautiful things for gifting, gathering and everyday living.</p></div><div id="products" class="products">Loading our collection…</div></section>
-<section class="story" id="story"><div><div class="eyebrow">Rooted in Auckland</div><h2>Thoughtful flowers.<br>Meaningful moments.</h2></div><div><p>At Bloom & Garden, we believe flowers bring warmth to the everyday. Our collection celebrates seasonal colour, natural textures and the simple pleasure of bringing something beautiful home.</p><p>Visit us at 28 Morton Avenue, Forrest Hill, North Shore, Auckland, New Zealand.</p><a class="primary" href="https://www.google.com/maps/search/?api=1&query=28+Morton+Avenue+Forrest+Hill+Auckland+New+Zealand" target="_blank" rel="noopener">Find us on Google Maps</a></div></section>
+<div class="wrap hero">
+  <div>
+    <span class="eyebrow">Auckland florist</span>
+    <h1>Flowers that feel like <em>coming home.</em></h1>
+    <p class="lead">Seasonal bouquets, classic roses and living plants, hand-arranged by our florists in Forrest Hill and delivered with care across Auckland.</p>
+    <div class="cta-row"><a class="btn" href="#collection">Shop the collection</a><a class="btn ghost" href="#how">How ordering works</a></div>
+  </div>
+  <div class="hero-media"><div class="hero-img" role="img" aria-label="Soft pink and white bouquet"></div><div class="hero-badge"><b>Made to order</b><span>Each arrangement is made fresh for your delivery day.</span></div></div>
+</div>
+<div class="trust"><div class="wrap">
+  <div class="item"><b>Hand-arranged</b><span>By our florists in Forrest Hill</span></div>
+  <div class="item"><b>Seasonal stems</b><span>Chosen for freshness and colour</span></div>
+  <div class="item"><b>Gift message</b><span>Add a personal note at checkout</span></div>
+  <div class="item"><b>Small deposit</b><span>Pay the balance when your flowers arrive</span></div>
+</div></div>
+<section id="collection"><div class="wrap">
+  <div class="section-head"><div><span class="eyebrow">The collection</span><h2>Bouquets &amp; plants</h2></div><p>Tap a photo to see every detail up close. Add your favourites to the bag and check out in a few steps.</p></div>
+  <div class="toolbar"><div class="chips" id="chips" role="tablist" aria-label="Filter by category"></div>
+    <label><span class="sr-only">Sort products</span><select class="sort" id="sort" onchange="renderProducts()"><option value="featured">Featured</option><option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option><option value="name">Name A–Z</option></select></label></div>
+  <p class="note" id="gstNote" hidden></p>
+  <div id="products" class="products">Loading our collection…</div>
+</div></section>
+<section id="how" class="steps"><div class="wrap">
+  <div class="section-head"><div><span class="eyebrow">How to order</span><h2>Simple from start to finish</h2></div></div>
+  <div class="steps-grid">
+    <div class="step"><div class="n">01</div><h3>Choose</h3><p>Pick a bouquet or plant and add it to your bag.</p></div>
+    <div class="step"><div class="n">02</div><h3>Deliver to</h3><p>Enter the delivery address and an optional gift message.</p></div>
+    <div class="step"><div class="n">03</div><h3>Deposit</h3><p>Transfer a small deposit to confirm. Pay the rest in cash or by transfer on delivery.</p></div>
+    <div class="step"><div class="n">04</div><h3>We confirm</h3><p>We contact you to confirm the delivery time and any seasonal substitutions.</p></div>
+  </div>
+</div></section>
+<section id="story"><div class="wrap story">
+  <div class="story-img" role="img" aria-label="Hydrangea and rose arrangement"></div>
+  <div><span class="eyebrow">Rooted in Auckland</span><h2>Thoughtful flowers for meaningful moments.</h2><p>At Bloom &amp; Garden we believe flowers bring warmth to the everyday. Our collection celebrates seasonal colour, natural textures and the simple pleasure of bringing something beautiful home.</p><p>Flowers are natural products: when a stem is out of season we replace it with one of similar style and colour, and we always let you know.</p></div>
+</div></section>
+<section id="visit" class="visit"><div class="wrap">
+  <div><span class="eyebrow">Visit us</span><h2>28 Morton Avenue, Forrest Hill</h2><p>North Shore, Auckland, New Zealand</p></div>
+  <a class="btn" href="https://www.google.com/maps/search/?api=1&query=28+Morton+Avenue+Forrest+Hill+Auckland+New+Zealand" target="_blank" rel="noopener">Find us on Google Maps</a>
+</div></section>
 </main>
-<footer id="contact"><div><div class="brand">Bloom <span>&</span> Garden</div><p>28 Morton Avenue, Forrest Hill<br>North Shore, Auckland, New Zealand</p></div><div><p>Seasonal flowers · Bouquets · Living plants</p><p>Online ordering enquiries welcome</p><a href="/admin">Store administration</a></div></footer>
-<div class="modal" id="modal" onclick="if(event.target===this)closeCart()"><div class="panel"><button style="float:right" onclick="closeCart()">Close</button><h2>Your flower bag</h2><div id="cartlines"></div><p id="total"></p><h3>Delivery details</h3><p class="required-note"><span class="required-star">*</span> Required fields</p><form id="orderform"><label>Your full name <span class="required-star">*</span><input class="field" name="customer_name" autocomplete="name" required minlength="2" maxlength="120"></label><label>Email address <span class="required-star">*</span><input class="field" name="email" type="email" autocomplete="email" required maxlength="254"></label><label>Phone number <span class="required-star">*</span><input class="field" name="phone" type="tel" autocomplete="tel" required minlength="7" maxlength="40"></label><label>Delivery address <span class="required-star">*</span><textarea class="field" name="delivery_address" autocomplete="street-address" required minlength="8" maxlength="500"></textarea></label><label>Gift message / delivery instructions (optional)<textarea class="field" name="message" maxlength="500"></textarea></label><button class="primary" type="submit">Send order enquiry</button></form><p id="result" aria-live="polite"></p></div></div>
+<footer id="contact"><div class="wrap">
+  <div class="foot-grid">
+    <div><a class="brand" href="/">Bloom <em>&amp;</em> Garden</a><p style="margin-top:12px">Seasonal flowers, bouquets and living plants, hand-arranged in Auckland.</p></div>
+    <div><h4>Shop</h4><ul><li><a href="#collection">All flowers</a></li><li><a href="#how">How to order</a></li><li><a href="#" onclick="openCart();return false">Your bag</a></li></ul></div>
+    <div><h4>Visit</h4><p>28 Morton Avenue, Forrest Hill<br>North Shore, Auckland</p></div>
+  </div>
+  <div class="legal"><span>© <span id="year"></span> Bloom &amp; Garden</span><a href="/admin">Store administration</a></div>
+</div></footer>
+
+<div class="scrim" id="scrim" onclick="closeCart()"></div>
+<aside class="drawer" id="drawer" aria-label="Shopping bag" aria-hidden="true">
+  <div class="drawer-head"><h2 id="drawerTitle">Your bag</h2><button class="icon-btn" type="button" onclick="closeCart()" aria-label="Close bag">×</button></div>
+  <div class="stepper" id="stepper"><span data-step="bag">1 Bag</span>·<span data-step="details">2 Delivery &amp; payment</span>·<span data-step="done">3 Confirmation</span></div>
+  <div class="drawer-body">
+    <div id="viewBag"><div id="cartlines"></div></div>
+    <div id="viewDetails" hidden>
+      <form id="orderform" class="form-grid" novalidate>
+        <p class="required-note"><span class="required-star">*</span> Required fields</p>
+        <label>Your full name <span class="required-star">*</span></label><input class="field" name="customer_name" autocomplete="name" required minlength="2" maxlength="120">
+        <label>Email address <span class="required-star">*</span></label><input class="field" name="email" type="email" autocomplete="email" required maxlength="254">
+        <label>Phone number <span class="required-star">*</span></label><input class="field" name="phone" type="tel" autocomplete="tel" required minlength="7" maxlength="40">
+        <label>Delivery address <span class="required-star">*</span></label><textarea class="field" name="delivery_address" autocomplete="street-address" required minlength="8" maxlength="500"></textarea>
+        <label>Gift message / delivery instructions (optional)</label><textarea class="field" name="message" maxlength="500"></textarea>
+        <label>Payment method <span class="required-star">*</span></label><div class="pay-options" id="payOptions"></div>
+        <div id="formError" class="alert" hidden></div>
+      </form>
+    </div>
+    <div id="viewDone" hidden><div class="done" id="result" aria-live="polite"></div></div>
+  </div>
+  <div class="drawer-foot" id="drawerFoot">
+    <div class="sum-row"><span>Subtotal</span><span id="subtotal">NZ$0.00</span></div>
+    <div class="sum-row" id="gstRow" hidden><span id="gstLabel">GST</span><span id="gst">NZ$0.00</span></div>
+    <div class="sum-row"><span>Delivery</span><span>Confirmed with your order</span></div>
+    <div class="sum-row total"><span>Total</span><span id="total">NZ$0.00</span></div>
+    <p class="note">Delivery fees depend on the address and are confirmed with you before delivery.</p>
+    <button class="btn block" id="nextBtn" type="button" onclick="nextStep()">Checkout</button>
+    <button class="btn ghost block" id="backBtn" type="button" onclick="showStep('bag')" hidden style="margin-top:10px">Back to bag</button>
+  </div>
+</aside>
+
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-labelledby="lbTitle">
+  <div class="lb-top"><div><h3 id="lbTitle" style="display:inline"></h3><span class="lb-price" id="lbPrice"></span></div><button class="lb-btn" type="button" onclick="closeZoom()" aria-label="Close zoom">×</button></div>
+  <div class="lb-stage" id="lbStage"><img id="lbImg" alt=""></div>
+  <div class="lb-controls">
+    <button class="lb-btn" type="button" onclick="setZoom(zoom-0.25)" aria-label="Zoom out">−</button>
+    <input type="range" id="zoomSlider" min="1" max="4" step="0.05" value="1" aria-label="Zoom level" oninput="setZoom(+this.value)">
+    <button class="lb-btn" type="button" onclick="setZoom(zoom+0.25)" aria-label="Zoom in">+</button>
+    <span class="lb-zoom-val" id="zoomVal">100%</span>
+    <button class="lb-btn" type="button" onclick="setZoom(1)">Reset</button>
+    <button class="lb-btn lb-add" type="button" id="lbAdd">Add to bag</button>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
 <script>
-let catalog=[],cart={};
+let catalog=[],cart={},config={payment_methods:[]},activeCat='All',step='bag';
+const $=id=>document.getElementById(id);
 const money=n=>new Intl.NumberFormat('en-NZ',{style:'currency',currency:'NZD'}).format(n/100);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-async function load(){try{const response=await fetch('/api/products',{cache:'no-store',headers:{'Cache-Control':'no-cache'}});if(!response.ok)throw new Error('Catalogue request failed');catalog=await response.json();document.querySelector('#products').innerHTML=catalog.map(p=>{const imageUrl=String(p.image_url||'').trim();const imageMarkup=imageUrl?'<div class="product-art"><img src="'+esc(imageUrl)+'" alt="'+esc(p.name)+'" decoding="async" onload="this.parentElement.classList.add(\'loaded\')" onerror="const c=this.closest(\'.product\').querySelector(\'.credit\');if(c)c.remove();this.parentElement.remove()"></div>':'';const creditMarkup=imageUrl&&p.image_credit?'<a class="credit" href="'+esc(p.image_source_url||'#')+'" target="_blank" rel="noopener">Photo: '+esc(p.image_credit)+' · Pexels</a>':'';return '<article class="product">'+imageMarkup+'<h3>'+esc(p.name)+'</h3><p>'+esc(p.description)+'</p>'+creditMarkup+'<div class="product-foot"><span>'+money(p.price_cents)+'</span><button class="add" onclick="add(\''+esc(p.id)+'\')">Add to bag</button></div></article>'}).join('')}catch(e){document.querySelector('#products').textContent='Our collection is temporarily unavailable. Please try again shortly.'}}
-function add(id){cart[id]=(cart[id]||0)+1;update()}
-function update(){document.querySelector('#count').textContent=Object.values(cart).reduce((a,b)=>a+b,0)}
-function openCart(){document.querySelector('#modal').classList.add('open');renderCart()}
-function closeCart(){document.querySelector('#modal').classList.remove('open')}
-function renderCart(){let lines=catalog.filter(p=>cart[p.id]).map(p=>`<div class="cart-line"><span>${esc(p.name)} × ${cart[p.id]}</span><b>${money(p.price_cents*cart[p.id])}</b></div>`);document.querySelector('#cartlines').innerHTML=lines.join('')||'<p>Your bag is empty.</p>';let sum=catalog.reduce((s,p)=>s+(p.price_cents*(cart[p.id]||0)),0);document.querySelector('#total').textContent='Subtotal: '+money(sum)}
-document.querySelector('#orderform').addEventListener('submit',async e=>{e.preventDefault();if(!Object.keys(cart).length){document.querySelector('#result').textContent='Please add a flower arrangement first.';return}let f=new FormData(e.target),payload=Object.fromEntries(f);payload.items=Object.entries(cart).map(([product_id,quantity])=>({product_id,quantity}));let r=await fetch('/api/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});let data=await r.json();if(r.ok){const notice=data.notification_sent?'The store has been notified by email.':'Your enquiry is saved, but store email notification is not configured yet.';document.querySelector('#result').innerHTML=data.checkout_available?`Thank you. Order #${Number(data.order_id)} received. ${notice} <button class="primary" type="button" onclick="payOrder(${Number(data.order_id)})">Continue to secure payment</button>`:`Thank you. Enquiry #${Number(data.order_id)} received. ${notice} We will contact you to confirm delivery and payment.`;cart={};update();e.target.reset();renderCart()}else{document.querySelector('#result').textContent=data.detail||'Unable to submit your order. Please try again.'}});
-async function payOrder(orderId){const result=document.querySelector('#result');result.textContent='Opening secure checkout…';try{const r=await fetch('/api/checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order_id:orderId})});const data=await r.json();if(!r.ok)throw new Error(data.detail||'Checkout unavailable');window.location.href=data.checkout_url}catch(err){result.textContent=err.message+' Please contact the store if you need help.'}}
+$('year').textContent=new Date().getFullYear();
+try{cart=JSON.parse(sessionStorage.getItem('bg_cart')||'{}')||{}}catch{cart={}}
+function saveCart(){sessionStorage.setItem('bg_cart',JSON.stringify(cart))}
+function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2200)}
+async function load(){
+  try{const response=await fetch('/api/products',{cache:'no-store',headers:{'Cache-Control':'no-cache'}});if(!response.ok)throw new Error('Catalogue request failed');catalog=await response.json();
+    for(const id of Object.keys(cart))if(!catalog.find(p=>p.id===id))delete cart[id];saveCart();renderChips();renderProducts();update()}
+  catch(e){$('products').textContent='Our collection is temporarily unavailable. Please try again shortly.'}
+  try{const r=await fetch('/api/store-config',{cache:'no-store'});if(r.ok)config=await r.json()}catch{}
+  if(+config.gst_percent){$('gstNote').textContent='Prices shown exclude GST. GST ('+config.gst_percent+'%) is added at checkout.';$('gstNote').hidden=false}renderCart()
+}
+function renderChips(){const cats=['All',...new Set(catalog.map(p=>p.category))];$('chips').innerHTML=cats.map(c=>`<button type="button" class="chip${c===activeCat?' active':''}" role="tab" aria-selected="${c===activeCat}" onclick="activeCat='${esc(c).replace(/'/g,"\\'")}';renderChips();renderProducts()">${esc(c)}</button>`).join('')}
+function renderProducts(){
+  let list=catalog.filter(p=>activeCat==='All'||p.category===activeCat);const sort=$('sort').value;
+  if(sort==='price-asc')list=[...list].sort((a,b)=>a.price_cents-b.price_cents);else if(sort==='price-desc')list=[...list].sort((a,b)=>b.price_cents-a.price_cents);else if(sort==='name')list=[...list].sort((a,b)=>a.name.localeCompare(b.name));
+  $('products').innerHTML=list.length?list.map(p=>{const imageUrl=String(p.image_url||'').trim();
+    const imageMarkup=imageUrl?'<div class="product-art" tabindex="0" role="button" aria-label="Zoom photo of '+esc(p.name)+'" onclick="openZoom(\''+esc(p.id)+'\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();openZoom(\''+esc(p.id)+'\')}"><img src="'+esc(imageUrl)+'" alt="'+esc(p.name)+'" decoding="async" onload="this.parentElement.classList.add(\'loaded\')" onerror="const c=this.closest(\'.product\').querySelector(\'.credit\');if(c)c.remove();this.parentElement.remove()"><span class="zoom-hint">⤢ Zoom</span></div>':'';
+    const creditMarkup=imageUrl&&p.image_credit&&p.image_source_url?'<a class="credit" href="'+esc(p.image_source_url)+'" target="_blank" rel="noopener">Photo: '+esc(p.image_credit)+' · Pexels</a>':'';
+    return '<article class="product">'+imageMarkup+'<div class="product-body"><div class="cat">'+esc(p.category)+'</div><h3>'+esc(p.name)+'</h3>'+(p.description?'<p class="desc">'+esc(p.description)+'</p>':'')+creditMarkup+'<div class="product-foot"><span class="price">'+money(p.price_cents)+'</span><button class="add" type="button" onclick="add(\''+esc(p.id)+'\',this)">Add to bag</button></div></div></article>'}).join(''):'<p class="empty">No flowers in this category right now.</p>'}
+function add(id,btn){cart[id]=(cart[id]||0)+1;saveCart();update();const p=catalog.find(x=>x.id===id);toast((p?p.name:'Item')+' added to your bag');if(btn){btn.classList.add('added');btn.textContent='Added ✓';setTimeout(()=>{btn.classList.remove('added');btn.textContent='Add to bag'},1400)}}
+function setQty(id,q){if(q<=0)delete cart[id];else cart[id]=Math.min(q,20);saveCart();update();renderCart()}
+function update(){$('count').textContent=Object.values(cart).reduce((a,b)=>a+b,0)}
+function subtotal(){return catalog.reduce((s,p)=>s+(p.price_cents*(cart[p.id]||0)),0)}
+function gstOf(sum){const r=+(config.gst_percent||0);return Math.round(sum*r/100)}
+function invoiceTotal(){const s=subtotal();return s+gstOf(s)}
+function openCart(){$('drawer').classList.add('open');$('drawer').setAttribute('aria-hidden','false');$('scrim').classList.add('open');document.body.style.overflow='hidden';if(step==='done')resetCheckout();showStep(step)}
+function closeCart(){$('drawer').classList.remove('open');$('drawer').setAttribute('aria-hidden','true');$('scrim').classList.remove('open');document.body.style.overflow=''}
+function renderCart(){const lines=catalog.filter(p=>cart[p.id]).map(p=>{const img=String(p.image_url||'').trim();return `<div class="cart-line"><div class="cart-thumb" ${img?`style="background-image:url('${esc(img)}')"`:''}></div><div><h4>${esc(p.name)}</h4><div class="unit">${money(p.price_cents)} each</div><div class="qty"><button type="button" aria-label="Decrease" onclick="setQty('${esc(p.id)}',${cart[p.id]-1})">−</button><span>${cart[p.id]}</span><button type="button" aria-label="Increase" onclick="setQty('${esc(p.id)}',${cart[p.id]+1})">+</button></div><button type="button" class="remove" onclick="setQty('${esc(p.id)}',0)">Remove</button></div><b>${money(p.price_cents*cart[p.id])}</b></div>`});$('cartlines').innerHTML=lines.join('')||'<p class="note" style="padding:30px 0;text-align:center">Your bag is empty.<br><a href="#collection" onclick="closeCart()">Browse the collection</a></p>';const sum=subtotal(),gst=gstOf(sum),rate=+(config.gst_percent||0);$('subtotal').textContent=money(sum);$('gstRow').hidden=!rate;$('gstLabel').textContent='GST ('+rate+'%)';$('gst').textContent=money(gst);$('total').textContent=money(sum+gst)+(sum?' + delivery':'');$('nextBtn').disabled=!sum&&step==='bag'}
+function renderPayOptions(){const pct=config.deposit_percent||10,sum=invoiceTotal(),dep=Math.ceil(sum*pct/100);const desc={deposit_transfer:'Pay a '+pct+'% deposit ('+money(dep)+') by bank transfer to confirm your order. Pay the balance ('+money(sum-dep)+' + delivery) in cash or by bank transfer when you receive your flowers. Bank details are shown after you place the order.',card:'Pay securely online by card through Stripe.'};const m=config.payment_methods||[];$('payOptions').innerHTML=m.length?m.map((o,i)=>`<label class="pay-opt"><input type="radio" name="payment_method" value="${esc(o.id)}" ${i===0?'checked':''}><span><b>${esc(o.label)}</b><small>${desc[o.id]||''}</small></span></label>`).join(''):'<p class="note">We will contact you to arrange payment.</p>'}
+function showStep(s){step=s;$('viewBag').hidden=s!=='bag';$('viewDetails').hidden=s!=='details';$('viewDone').hidden=s!=='done';$('drawerFoot').hidden=s==='done';$('backBtn').hidden=s!=='details';$('nextBtn').textContent=s==='bag'?'Checkout':'Place order';$('drawerTitle').textContent=s==='done'?'Thank you':s==='details'?'Checkout':'Your bag';document.querySelectorAll('#stepper span').forEach(x=>x.classList.toggle('on',x.dataset.step===s));if(s==='bag')renderCart();if(s==='details'){renderPayOptions();renderCart()}$('nextBtn').disabled=s==='bag'&&!subtotal()}
+function nextStep(){if(step==='bag'){if(!subtotal())return;showStep('details');return}submitOrder()}
+function resetCheckout(){step='bag';$('result').innerHTML=''}
+async function submitOrder(){const f=$('orderform');$('formError').hidden=true;if(!Object.keys(cart).length){showStep('bag');return}if(!f.checkValidity()){f.reportValidity();const bad=f.querySelector(':invalid');$('formError').textContent='Please complete the highlighted fields.';$('formError').hidden=false;if(bad)bad.focus();return}
+  const payload=Object.fromEntries(new FormData(f));payload.items=Object.entries(cart).map(([product_id,quantity])=>({product_id,quantity}));if(!payload.payment_method)delete payload.payment_method;if(!payload.message)payload.message=null;
+  const btn=$('nextBtn');btn.disabled=true;btn.textContent='Placing order…';
+  try{const r=await fetch('/api/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const data=await r.json();if(!r.ok)throw new Error(typeof data.detail==='string'?data.detail:'Please check your details and try again.');
+    const orderTotal=money(data.total_cents);cart={};saveCart();update();f.reset();
+    if(data.payment_method==='card'){showDone(`<div class="tick">✓</div><h3>Order #${Number(data.order_id)} received</h3><p class="note">Opening secure card payment…</p>`);await payOrder(data.order_id);return}
+    let html=`<div class="tick">✓</div><h3>Order #${Number(data.order_id)} received</h3><p class="note">Thank you! We will contact you to confirm the delivery time and the delivery fee.</p><div class="bank"><div class="sum-row"><span>Subtotal</span><span>${money(data.subtotal_cents)}</span></div>${data.gst_cents?`<div class="sum-row"><span>GST (${data.gst_percent}%)</span><span>${money(data.gst_cents)}</span></div>`:''}<div class="sum-row total"><span>Invoice total</span><span>${orderTotal}</span></div><span class="note">Delivery fee confirmed separately.</span></div>`;
+    if(data.payment_method==='deposit_transfer'&&data.bank_transfer){const b=data.bank_transfer;html+=`<div class="bank"><b>Step 1: pay the ${Number(b.deposit_percent)}% deposit by bank transfer</b><br>Deposit: <b>${money(data.deposit_cents)}</b><br>${b.bank_name?'Bank: '+esc(b.bank_name)+'<br>':''}Account name: <b>${esc(b.account_name)}</b><br>Account number: <b>${esc(b.account_number)}</b><br>Reference: <b>${esc(b.reference)}</b>${b.instructions?'<br><span class="note">'+esc(b.instructions)+'</span>':''}</div><div class="bank"><b>Step 2: pay the balance when you receive your flowers</b><br>Balance: <b>${money(data.balance_cents)}</b> + delivery fee<br>Cash or bank transfer, whichever you prefer.</div>`}
+    html+=`<p class="note">${data.notification_sent?'The store has been notified by email.':'Your order is saved and the store will see it in the order list.'}</p><button class="btn ghost" type="button" onclick="closeCart();resetCheckout()">Continue shopping</button>`;showDone(html)}
+  catch(err){$('formError').textContent=err.message;$('formError').hidden=false}
+  finally{btn.disabled=false;if(step==='details')btn.textContent='Place order'}}
+function showDone(html){$('result').innerHTML=html;showStep('done')}
+async function payOrder(orderId){try{const r=await fetch('/api/checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order_id:orderId})});const data=await r.json();if(!r.ok)throw new Error(data.detail||'Checkout unavailable');window.location.href=data.checkout_url}catch(err){$('result').insertAdjacentHTML('beforeend','<p class="alert">'+esc(err.message)+' Please contact the store to pay for order #'+Number(orderId)+'.</p>')}}
+// ---------- Zoom lightbox ----------
+let zoom=1,panX=0,panY=0,zoomProduct=null,lastFocus=null;
+function openZoom(id){const p=catalog.find(x=>x.id===id);if(!p||!p.image_url)return;zoomProduct=p;lastFocus=document.activeElement;$('lbImg').src=p.image_url;$('lbImg').alt=p.name;$('lbTitle').textContent=p.name;$('lbPrice').textContent=money(p.price_cents);$('lbAdd').onclick=()=>add(p.id);setZoom(1);$('lightbox').classList.add('open');document.body.style.overflow='hidden';$('zoomSlider').focus()}
+function closeZoom(){$('lightbox').classList.remove('open');document.body.style.overflow='';if(lastFocus)lastFocus.focus()}
+function clampPan(){const img=$('lbImg'),st=$('lbStage');const w=img.offsetWidth*zoom,h=img.offsetHeight*zoom;const mx=Math.max(0,(w-st.clientWidth)/2),my=Math.max(0,(h-st.clientHeight)/2);panX=Math.max(-mx,Math.min(mx,panX));panY=Math.max(-my,Math.min(my,panY));if(zoom<=1){panX=0;panY=0}}
+function applyZoom(){clampPan();$('lbImg').style.transform=`translate(calc(-50% + ${panX}px), calc(-50% + ${panY}px)) scale(${zoom})`;$('zoomSlider').value=zoom;$('zoomVal').textContent=Math.round(zoom*100)+'%'}
+function setZoom(z){zoom=Math.max(1,Math.min(4,Math.round(z*100)/100));applyZoom()}
+(function(){const st=$('lbStage');let drag=null;st.addEventListener('wheel',e=>{if(!$('lightbox').classList.contains('open'))return;e.preventDefault();setZoom(zoom*(e.deltaY<0?1.12:1/1.12))},{passive:false});
+ st.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,px:panX,py:panY};st.setPointerCapture(e.pointerId);st.classList.add('dragging')});
+ st.addEventListener('pointermove',e=>{if(!drag)return;panX=drag.px+(e.clientX-drag.x);panY=drag.py+(e.clientY-drag.y);applyZoom()});
+ const end=()=>{drag=null;st.classList.remove('dragging')};st.addEventListener('pointerup',end);st.addEventListener('pointercancel',end);
+ st.addEventListener('dblclick',()=>setZoom(zoom>1?1:2.5));
+ document.addEventListener('keydown',e=>{if(!$('lightbox').classList.contains('open')){if(e.key==='Escape')closeCart();return}if(e.key==='Escape')closeZoom();else if(e.key==='+'||e.key==='=')setZoom(zoom+0.25);else if(e.key==='-')setZoom(zoom-0.25)});
+ window.addEventListener('resize',()=>{if($('lightbox').classList.contains('open'))applyZoom()})})();
+const params=new URLSearchParams(location.search);if(params.get('payment')==='success')setTimeout(()=>toast('Payment received. Thank you!'),400);else if(params.get('payment')==='cancelled')setTimeout(()=>toast('Payment was cancelled. Your order is saved.'),400);
 load();
-</script></body></html>
+</script>
+</body></html>

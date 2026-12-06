@@ -258,6 +258,106 @@ class StoreApiTests(unittest.TestCase):
             self.assertEqual(reset_admin_password.main(), 1)
         self.assertEqual(self.client.get("/api/admin/products", auth=("admin", "Reset pw!5")).status_code, 200)
 
+    def test_deposit_payment_flow_and_admin_orders(self):
+        auth = ("admin", "ci-test-admin-secret")
+        self.assertEqual(self.client.put("/api/admin/settings/payments", json={}).status_code, 401)
+        # No bank account yet: no payment method offered, order is an enquiry.
+        self.client.put("/api/admin/settings/payments", auth=auth, json={"account_number": ""})
+        self.assertEqual(self.client.get("/api/store-config").json()["payment_methods"], [])
+        bad = self.client.put("/api/admin/settings/payments", auth=auth,
+                              json={"account_number": "abc", "account_name": "X"})
+        self.assertEqual(bad.status_code, 400)
+        saved = self.client.put("/api/admin/settings/payments", auth=auth, json={
+            "gst_percent": 15, "deposit_percent": 10, "bank_name": "ANZ", "account_name": "Bloom & Garden",
+            "account_number": "12-3456-7890123-00"})
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual(saved.json()["active_methods"], ["deposit_transfer"])
+        cfg = self.client.get("/api/store-config").json()
+        self.assertEqual([m["id"] for m in cfg["payment_methods"]], ["deposit_transfer"])
+        self.assertEqual(cfg["deposit_percent"], 10)
+        self.assertEqual(cfg["gst_percent"], 15)
+        self.assertNotIn("account_number", str(cfg), "bank details only after ordering")
+        order = self.client.post("/api/orders", json={
+            "customer_name": "Deposit Tester", "email": "d@example.com", "phone": "021 555 0000",
+            "delivery_address": "10 Queen Street, Auckland", "payment_method": "deposit_transfer",
+            "items": [{"product_id": "soft-romance", "quantity": 1}, {"product_id": "floral-gift", "quantity": 1}]})
+        self.assertEqual(order.status_code, 200, order.text)
+        o = order.json()
+        self.assertEqual(o["subtotal_cents"], 18800)
+        self.assertEqual(o["gst_cents"], 2820)
+        self.assertEqual(o["total_cents"], 21620)
+        self.assertEqual(o["deposit_cents"], 2162)
+        self.assertEqual(o["balance_cents"], 21620 - 2162)
+        self.assertEqual(o["bank_transfer"]["account_number"], "12-3456-7890123-00")
+        self.assertEqual(o["bank_transfer"]["reference"], f"BG{o['order_id']}")
+        self.assertFalse(o["checkout_available"])
+        # Card cannot be chosen without Stripe keys.
+        card = self.client.post("/api/orders", json={
+            "customer_name": "Card Tester", "email": "c@example.com", "phone": "021 555 0000",
+            "delivery_address": "10 Queen Street, Auckland", "payment_method": "card",
+            "items": [{"product_id": "soft-romance", "quantity": 1}]})
+        self.assertEqual(card.status_code, 400)
+        # Admin order list and status updates.
+        self.assertEqual(self.client.get("/api/admin/orders").status_code, 401)
+        listed = next(x for x in self.client.get("/api/admin/orders", auth=auth).json() if x["id"] == o["order_id"])
+        self.assertEqual((listed["deposit_cents"], listed["gst_cents"], listed["subtotal_cents"]), (2162, 2820, 18800))
+        self.assertEqual(listed["payment_method"], "deposit_transfer")
+        self.assertEqual(len(listed["items"]), 2)
+        upd = self.client.put(f"/api/admin/orders/{o['order_id']}", auth=auth,
+                              json={"status": "confirmed", "payment_status": "deposit_paid"})
+        self.assertEqual(upd.status_code, 200, upd.text)
+        listed = next(x for x in self.client.get("/api/admin/orders", auth=auth).json() if x["id"] == o["order_id"])
+        self.assertEqual((listed["status"], listed["payment_status"]), ("confirmed", "deposit_paid"))
+        self.assertEqual(self.client.put(f"/api/admin/orders/{o['order_id']}", auth=auth,
+                                         json={"status": "bogus"}).status_code, 400)
+        self.assertEqual(self.client.put("/api/admin/settings/payments", auth=auth,
+                                         json={"gst_percent": 60}).status_code, 422)
+        self.assertEqual(self.client.put("/api/admin/orders/999999", auth=auth,
+                                         json={"status": "confirmed"}).status_code, 404)
+        # Restore default (no bank account) for other tests.
+        self.client.put("/api/admin/settings/payments", auth=auth, json={})
+
+    def test_uploaded_photo_is_enhanced_and_original_kept(self):
+        from app.main import ORIGINALS_DIR, enhance_photo
+        auth = ("admin", "ci-test-admin-secret")
+        buffer = io.BytesIO()
+        img = Image.new("RGB", (400, 400), (120, 110, 100))
+        for x in range(0, 400, 20):
+            for y in range(400):
+                img.putpixel((x, y), (140, 100, 110))
+        img.save(buffer, format="PNG")
+        created = self.client.post("/api/admin/products", auth=auth,
+            data={"name": "Enhance Test", "price_nzd": "40", "category": "Gifts", "active": "true"},
+            files={"image": ("e.png", buffer.getvalue(), "image/png")})
+        pid = created.json()["id"]
+        url = next(p for p in self.client.get("/api/admin/products", auth=auth).json() if p["id"] == pid)["image_url"]
+        served = Path(os.environ["BLOOM_UPLOAD_DIR"]) / Path(url).name
+        original = ORIGINALS_DIR / Path(url).name
+        self.assertTrue(served.exists() and original.exists())
+        with Image.open(served) as a, Image.open(original) as b:
+            self.assertNotEqual(list(a.convert("RGB").getdata())[:2000], list(b.convert("RGB").getdata())[:2000])
+        self.assertEqual(self.client.get("/uploads/" + served.name).status_code, 200)
+        # Enhance-existing skips photos that already have an original.
+        r = self.client.post("/api/admin/photos/enhance-existing", auth=auth).json()
+        self.assertTrue(r["ok"])
+        # A legacy upload (no original) gets enhanced once.
+        legacy = Path(os.environ["BLOOM_UPLOAD_DIR"]) / "legacy-test.webp"
+        img.save(legacy, "WEBP")
+        self.client.put(f"/api/admin/products/{pid}", auth=auth,
+                        data={"name": "Enhance Test", "price_nzd": "40", "category": "Gifts", "active": "true"})
+        import sqlite3
+        with sqlite3.connect(os.environ["BLOOM_DB_PATH"]) as conn:
+            conn.execute("UPDATE products SET image_url='/uploads/legacy-test.webp' WHERE id=?", (pid,))
+        r1 = self.client.post("/api/admin/photos/enhance-existing", auth=auth).json()
+        self.assertGreaterEqual(r1["enhanced"], 1)
+        self.assertTrue((ORIGINALS_DIR / "legacy-test.webp").exists())
+        r2 = self.client.post("/api/admin/photos/enhance-existing", auth=auth).json()
+        self.assertEqual(r2["enhanced"], 0)
+        # Deleting the product removes both the served file and the private original.
+        self.client.delete(f"/api/admin/products/{pid}/permanent", auth=auth)
+        self.assertFalse(legacy.exists())
+        self.assertFalse((ORIGINALS_DIR / "legacy-test.webp").exists())
+
     def test_checkout_is_disabled_without_secret(self):
         response = self.client.post("/api/checkout", json={"order_id": 1})
         self.assertEqual(response.status_code, 503)

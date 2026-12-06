@@ -29,6 +29,10 @@ Forgot or cannot use the admin password? On the VM run (the password is typed at
 
 This writes `data/admin_auth.json`, which takes precedence over `ADMIN_PASSWORD` in `/etc/bloomandgarden.env` (editing the env file has no effect once a password was changed in the admin). Passwords may contain spaces, symbols and Vietnamese letters; the username is not case-sensitive.
 
+Payments: customers pay a deposit (default 10% of the invoice total) by bank transfer when they order, using reference `BG<order number>`, and pay the balance in cash or by bank transfer on delivery/pickup. Enter the bank account, deposit % and GST rate in Admin → Settings → Payments; the checkout option appears once a bank account is saved. GST is added on top of product prices and shown on the bag, checkout and confirmation. Orders and their payment status (unpaid / deposit paid / fully paid / refunded) are managed in Admin → Orders. Stripe card payment stays off unless enabled there and keys are configured.
+
+Photos: new uploads are automatically finished (levels, colour, sharpening); the unedited original is kept privately in `data/photo-originals/`. Admin → Settings → Photo quality → "Enhance existing photos" applies the finish once to older uploads. Storefront photos open in a zoom viewer with a slider (1×–4×), +/− buttons, mouse wheel, drag to pan and double-click.
+
 Admin usage notes:
 - **Home** returns to the admin catalogue inside the page (no reload, session kept). It never opens the public shop.
 - **Reorder**: drag a product by its ⋮⋮ handle (mouse, touch or pen) and drop it on the left/right (or top/bottom on phones) half of another product. Keyboard: focus the handle and use the arrow keys. Escape cancels a drag. The new order is saved via `PUT /api/admin/reorder-products`; if saving fails the previous order is restored.

@@ -274,6 +274,90 @@ class AdminBrowserTests(unittest.TestCase):
         self.assertEqual(names[0], "admin")
         self.assertIn("florist2", names)
 
+    def test_admin_shows_signed_in_user(self):
+        self.login()
+        self.assertTrue(self.page.is_visible("#whoami"))
+        self.assertIn("Signed in as admin", self.page.text_content("#whoami"))
+        self.page.click("#logoutBtn")
+        self.assertFalse(self.page.is_visible("#whoami"))
+
+    def test_photo_zoom_with_slider(self):
+        self.page.goto(self.base + "/")
+        self.page.wait_for_function("document.querySelectorAll('#products .product-art.loaded').length >= 3")
+        art = self.page.locator("#products .product-art.loaded").first
+        name = art.locator("xpath=ancestor::article").locator("h3").text_content()
+        art.click()
+        self.page.wait_for_selector("#lightbox.open")
+        self.assertEqual(self.page.text_content("#lbTitle"), name)
+        self.assertEqual(self.page.input_value("#zoomSlider"), "1")
+        self.page.fill("#zoomSlider", "2.5")
+        self.page.dispatch_event("#zoomSlider", "input")
+        self.assertEqual(self.page.text_content("#zoomVal"), "250%")
+        self.assertIn("scale(2.5)", self.page.get_attribute("#lbImg", "style"))
+        self.page.click("[aria-label='Zoom in']")
+        self.assertEqual(self.page.text_content("#zoomVal"), "275%")
+        # Drag to pan when zoomed.
+        before = self.page.get_attribute("#lbImg", "style")
+        box = self.page.locator("#lbStage").bounding_box()
+        cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        self.page.mouse.move(cx, cy); self.page.mouse.down(); self.page.mouse.move(cx - 80, cy - 40, steps=5); self.page.mouse.up()
+        self.assertNotEqual(before, self.page.get_attribute("#lbImg", "style"))
+        self.page.click("text=Reset")
+        self.assertEqual(self.page.text_content("#zoomVal"), "100%")
+        self.page.keyboard.press("Escape")
+        self.assertFalse(self.page.is_visible("#lightbox"))
+
+    def test_checkout_with_10_percent_deposit(self):
+        self.page.goto(self.base + "/")
+        self.page.evaluate("""p => fetch('/api/admin/settings/payments',{method:'PUT',headers:{'Content-Type':'application/json',
+            Authorization:'Basic '+btoa('admin:'+p)},body:JSON.stringify({gst_percent:15,deposit_percent:10,bank_name:'ANZ',
+            account_name:'Bloom Test',account_number:'12-3456-7890123-00'})}).then(r=>r.status)""", PASSWORD)
+        self.page.reload()
+        self.page.wait_for_selector("#products .product")
+        self.page.locator("#products .product", has=self.page.locator("h3", has_text="Soft Romance")).locator(".add").click()
+        self.assertEqual(self.page.text_content("#count"), "1")
+        self.page.click(".bag-btn")
+        self.page.wait_for_selector("#drawer.open .cart-line")
+        self.page.click(".qty button[aria-label='Increase']")
+        self.assertEqual(self.page.text_content("#subtotal"), "$258.00")
+        self.assertEqual(self.page.text_content("#gstLabel"), "GST (15%)")
+        self.assertEqual(self.page.text_content("#gst"), "$38.70")
+        self.assertIn("$296.70", self.page.text_content("#total"))
+        self.page.click("#nextBtn")
+        self.page.wait_for_selector("#payOptions input[value=deposit_transfer]")
+        self.assertIn("10% deposit ($29.67)", self.page.text_content("#payOptions"))
+        self.page.click("#nextBtn")  # empty form -> validation message, no order
+        self.assertTrue(self.page.is_visible("#formError"))
+        self.page.fill("[name=customer_name]", "Browser Buyer")
+        self.page.fill("[name=email]", "buyer@example.com")
+        self.page.fill("[name=phone]", "021 555 1234")
+        self.page.fill("[name=delivery_address]", "1 Queen Street, Auckland")
+        self.page.click("#nextBtn")
+        self.page.wait_for_selector("#viewDone:not([hidden]) .bank")
+        done = self.page.text_content("#result")
+        self.assertIn("GST (15%)", done)
+        self.assertIn("$296.70", done)
+        self.assertIn("$29.67", done)
+        self.assertIn("$267.03", done)
+        self.assertIn("12-3456-7890123-00", done)
+        oid = self.sql("SELECT MAX(id) FROM orders")[0][0]
+        self.assertIn(f"BG{oid}", done)
+        self.assertEqual(self.sql("SELECT payment_method,deposit_cents,total_cents FROM orders WHERE id=?", (oid,))[0],
+                         ("deposit_transfer", 2967, 29670))
+        self.assertEqual(self.page.text_content("#count"), "0")
+        # Admin sees the order on the Orders page and can mark the deposit paid.
+        self.login()
+        self.page.click("#ordersBtn")
+        card = self.page.locator(f'.order[data-order-id="{oid}"]')
+        card.wait_for()
+        self.assertIn("Browser Buyer", card.text_content())
+        self.assertIn("ref BG", card.text_content())
+        card.locator("select").nth(1).select_option("deposit_paid")
+        self.page.wait_for_function("document.querySelector('#ordersStatus').textContent.includes('updated')")
+        self.assertEqual(self.sql("SELECT payment_status FROM orders WHERE id=?", (oid,))[0][0], "deposit_paid")
+        self.page.evaluate("""fetch('/api/admin/settings/payments',{method:'PUT',headers:{'Content-Type':'application/json',
+            Authorization:authHeader},body:'{}'})""")
+
     def test_remember_me_keeps_admin_signed_in_in_new_tab(self):
         self.login(remember=True)
         self.assertIsNotNone(self.page.evaluate("localStorage.getItem('bg_admin_auth')"))
