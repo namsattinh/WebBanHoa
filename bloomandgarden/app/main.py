@@ -137,7 +137,14 @@ def init_db():
             if col not in order_columns:
                 conn.execute(f"ALTER TABLE orders ADD COLUMN {col} {definition}")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_stripe_session ON orders(stripe_session_id) WHERE stripe_session_id IS NOT NULL")
+        conn.execute("""CREATE TABLE IF NOT EXISTS deleted_products (
+            id TEXT PRIMARY KEY, deleted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )""")
+        deleted_ids = {r[0] for r in conn.execute("SELECT id FROM deleted_products")}
         for p in PRODUCTS:
+            # A starter product the admin deleted must never be seeded back on restart.
+            if p[0] in deleted_ids:
+                continue
             conn.execute("""INSERT OR IGNORE INTO products
                 (id,name,description,price_cents,category,image_url,image_credit,image_source_url)
                 VALUES(?,?,?,?,?,?,?,?)""", p)
@@ -403,6 +410,34 @@ def admin_deactivate_product(product_id: str, _: str = Depends(require_admin)):
         if not cur.rowcount:
             raise HTTPException(404, "Product not found.")
     return {"ok": True}
+
+def _delete_upload_if_unreferenced(conn, image_url: Optional[str]):
+    """Delete an uploaded file only when no product references it any more."""
+    if not image_url or not image_url.startswith("/uploads/"):
+        return
+    image_path = (UPLOAD_DIR / Path(image_url).name).resolve()
+    if image_path.parent != UPLOAD_DIR.resolve() or not image_path.is_file():
+        return
+    if conn.execute("SELECT 1 FROM products WHERE image_url=? LIMIT 1", (image_url,)).fetchone():
+        return
+    try:
+        image_path.unlink()
+    except OSError:
+        logger.warning("Could not delete unused upload %s", image_path)
+
+@app.delete("/api/admin/products/{product_id}/permanent")
+def admin_delete_product_permanently(product_id: str, _: str = Depends(require_admin)):
+    """Permanently delete a product together with its photo. Existing orders keep their own
+    copy of the product name and price, so order history is not affected."""
+    with closing(db()) as conn:
+        product = conn.execute("SELECT image_url FROM products WHERE id=?", (product_id,)).fetchone()
+        if not product:
+            raise HTTPException(404, "Product not found.")
+        conn.execute("DELETE FROM products WHERE id=?", (product_id,))
+        conn.execute("INSERT OR IGNORE INTO deleted_products (id) VALUES (?)", (product_id,))
+        conn.commit()
+        _delete_upload_if_unreferenced(conn, product["image_url"])
+    return {"ok": True, "deleted": True}
 
 class ReorderProductsRequest(BaseModel):
     product_ids: list[str] = Field(min_length=1, max_length=500)

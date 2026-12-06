@@ -164,6 +164,45 @@ class StoreApiTests(unittest.TestCase):
             auth=("admin", "ci-test-admin-secret")).json() if p["id"] == product_id)
         self.assertIsNone(updated["image_url"])
 
+    def test_admin_delete_product_permanently(self):
+        from app.main import init_db
+        auth = ("admin", "ci-test-admin-secret")
+        order = self.client.post("/api/orders", json={
+            "customer_name": "History Keeper", "email": "h@example.com", "phone": "021 123 4567",
+            "delivery_address": "1 Queen Street, Auckland",
+            "items": [{"product_id": "potted-hydrangea", "quantity": 1}]})
+        self.assertEqual(order.status_code, 200, order.text)
+        buffer = io.BytesIO()
+        Image.new("RGB", (400, 400), (90, 120, 60)).save(buffer, format="PNG")
+        created = self.client.post("/api/admin/products", auth=auth,
+            data={"name": "Gone Forever", "price_nzd": "30", "category": "Gifts", "active": "true"},
+            files={"image": ("g.png", buffer.getvalue(), "image/png")})
+        new_id = created.json()["id"]
+        new_product = next(p for p in self.client.get("/api/admin/products", auth=auth).json() if p["id"] == new_id)
+        stored = Path(os.environ["BLOOM_UPLOAD_DIR"]) / Path(new_product["image_url"]).name
+        self.assertTrue(stored.exists())
+        self.assertEqual(self.client.delete(f"/api/admin/products/{new_id}/permanent").status_code, 401)
+        for pid in (new_id, "potted-hydrangea"):
+            r = self.client.delete(f"/api/admin/products/{pid}/permanent", auth=auth)
+            self.assertEqual(r.status_code, 200, r.text)
+        self.assertFalse(stored.exists())
+        self.assertEqual(self.client.delete(f"/api/admin/products/{new_id}/permanent", auth=auth).status_code, 404)
+        init_db()  # simulated restart: deleted starter product must not be seeded back
+        admin_ids = {p["id"] for p in self.client.get("/api/admin/products", auth=auth).json()}
+        shop_ids = {p["id"] for p in self.client.get("/api/products").json()}
+        for pid in (new_id, "potted-hydrangea"):
+            self.assertNotIn(pid, admin_ids)
+            self.assertNotIn(pid, shop_ids)
+        # Reordering still works after deletion.
+        ids = sorted(admin_ids)
+        self.assertEqual(self.client.put("/api/admin/reorder-products", auth=auth,
+            json={"product_ids": ids}).status_code, 200)
+        # Restore the shared starter catalogue for the other tests.
+        import sqlite3
+        with sqlite3.connect(os.environ["BLOOM_DB_PATH"]) as conn:
+            conn.execute("DELETE FROM deleted_products WHERE id='potted-hydrangea'")
+        init_db()
+
     def test_checkout_is_disabled_without_secret(self):
         response = self.client.post("/api/checkout", json={"order_id": 1})
         self.assertEqual(response.status_code, 503)

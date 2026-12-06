@@ -341,77 +341,63 @@ class AdminBrowserTests(unittest.TestCase):
         self.assertTrue(url.startswith("/uploads/"))
         return pid, url
 
-    def _assert_no_frame(self, pid):
-        card = self.page.locator(f'.item[data-product-id="{pid}"]')
-        self.assertEqual(card.locator(".item-photo-frame").count(), 0)
-        self.assertEqual(card.locator("img").count(), 0)
-        self.assertEqual(card.locator("button", has_text="Delete photo").count(), 0)
-        # Product itself and its actions remain.
-        self.assertEqual(card.locator("h3").count(), 1)
-        self.assertEqual(card.locator("button", has_text="Edit").count(), 1)
-
-    def test_delete_uploaded_photo_removes_whole_frame_everywhere(self):
-        pid, url = self._upload_product("Frame Test Uploaded")
-        card = self.page.locator(f'.item[data-product-id="{pid}"]')
-        self.assertEqual(card.locator(".item-photo-frame").count(), 1)
-        height_with_photo = card.bounding_box()["height"]
-        card.locator("button", has_text="Delete photo").click()
-        self.page.wait_for_function(
-            f"!document.querySelector('.item[data-product-id=\"{pid}\"] .item-photo-frame')")
-        self._assert_no_frame(pid)
-        # No reserved gap: the card itself shrinks (it is not stretched to its grid neighbour's height).
-        self.assertLess(card.bounding_box()["height"], height_with_photo - 100)
-        self.assertEqual(self.sql("SELECT image_url,image_credit,image_source_url FROM products WHERE id=?", (pid,))[0],
-                         (None, None, None))
-        self.assertFalse((self.upload_dir / Path(url).name).exists())
-        # Other products still have their photos.
-        self.assertGreater(self.page.locator("#products .item-photo-frame").count(), 0)
-        self.page.reload()
-        self.page.wait_for_selector("#workspace:not(.hidden) #products .item")
-        self._assert_no_frame(pid)
-        # Storefront: no product-art wrapper for this product, others still have one.
+    def _assert_product_gone(self, pid, name):
+        self.assertEqual(self.page.locator(f'.item[data-product-id="{pid}"]').count(), 0)
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM products WHERE id=?", (pid,))[0][0], 0)
         self.page.goto(self.base + "/")
         self.page.wait_for_selector("#products .product")
-        prod = self.page.locator("#products .product", has=self.page.locator("h3", has_text="Frame Test Uploaded"))
-        self.assertEqual(prod.locator(".product-art").count(), 0)
-        self.assertEqual(prod.locator("img").count(), 0)
-        self.page.wait_for_function("document.querySelectorAll('#products .product-art.loaded').length >= 5")
-        with_photo = self.page.locator("#products .product", has=self.page.locator(".product-art.loaded")).first
-        self.assertLess(prod.bounding_box()["height"], with_photo.bounding_box()["height"] - 150,
-                        "storefront card without photo must not keep a blank photo-sized area")
-        # Photos of other products really load (regression: lazy images inside a hidden wrapper never loaded).
-        self.page.wait_for_function("document.querySelectorAll('#products .product-art.loaded').length >= 5")
-
-    def test_delete_external_photo_from_edit_form_and_survives_restart(self):
-        self.login()
-        pid = "red-rose-dozen"
-        self.page.locator(f'.item[data-product-id="{pid}"] button', has_text="Edit").click()
-        self.assertTrue(self.page.is_visible("#preview"))
-        self.assertEqual(self.page.text_content("#deleteImage"), "Remove product photo")
-        self.page.click("#deleteImage")
-        self.page.wait_for_function("document.querySelector('#formStatus').textContent.includes('Photo removed')")
-        self.assertFalse(self.page.is_visible("#preview"))
-        self.assertFalse(self.page.is_visible("#deleteImage"))
-        self._assert_no_frame(pid)
-        # Repeat delete is harmless.
-        status = self.page.evaluate(f"""fetch('/api/admin/products/{pid}/image',{{method:'DELETE',headers:{{Authorization:authHeader}}}}).then(r=>r.json())""")
-        self.assertEqual(status, {"ok": True, "deleted": False})
-        # Restart the app: the starter photo must not be seeded back.
-        type(self)._stop_server()
-        type(self)._start_server()
-        self.assertIsNone(self.sql("SELECT image_url FROM products WHERE id=?", (pid,))[0][0])
+        titles = self.page.eval_on_selector_all("#products .product h3", "els => els.map(e => e.textContent)")
+        self.assertNotIn(name, titles)
         self.page.goto(self.base + "/admin")
         self.page.wait_for_selector("#workspace:not(.hidden) #products .item")
-        self._assert_no_frame(pid)
+        self.assertEqual(self.page.locator(f'.item[data-product-id="{pid}"]').count(), 0)
+
+    def test_delete_product_removes_photo_name_and_price_everywhere(self):
+        pid, url = self._upload_product("Delete Me Fully")
+        card = self.page.locator(f'.item[data-product-id="{pid}"]')
+        self.assertEqual(card.locator("button", has_text="Delete photo").count(), 0)
+        before = len(self.dom_order())
+        card.locator("button", has_text="Delete product").click()
+        self.page.wait_for_function(f"!document.querySelector('.item[data-product-id=\"{pid}\"]')")
+        self.assertEqual(len(self.dom_order()), before - 1)
+        self.assertIn("deleted", self.page.text_content("#reorderStatus"))
+        self.assertFalse((self.upload_dir / Path(url).name).exists())
+        self._assert_product_gone(pid, "Delete Me Fully")
+        # Every remaining card still has its controls.
+        for c in self.page.locator("#products .item").all():
+            self.assertEqual(c.locator("button", has_text="Delete product").count(), 1)
+
+    def test_cancel_delete_keeps_product(self):
+        self.context.close()
+        self.context = self.browser.new_context(viewport={"width": 1280, "height": 900})
+        self.page = self.context.new_page()
+        self.page.on("dialog", lambda d: d.dismiss())
+        self.login()
+        pid = self.dom_order()[0]
+        self.page.locator(f'.item[data-product-id="{pid}"] button', has_text="Delete product").click()
+        self.page.wait_for_timeout(300)
+        self.assertEqual(self.page.locator(f'.item[data-product-id="{pid}"]').count(), 1)
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM products WHERE id=?", (pid,))[0][0], 1)
+
+    def test_delete_starter_product_from_edit_form_survives_restart(self):
+        self.login()
+        pid, name = "red-rose-dozen", "One Dozen Red Roses"
+        self.page.locator(f'.item[data-product-id="{pid}"] button', has_text="Edit").click()
+        self.assertEqual(self.page.text_content("#deleteImage"), "Delete product")
+        self.page.click("#deleteImage")
+        self.page.wait_for_function("document.querySelector('#formStatus').textContent.includes('deleted')")
+        self.assertEqual(self.page.text_content("#formTitle"), "Add a flower")
+        type(self)._stop_server()
+        type(self)._start_server()
+        self._assert_product_gone(pid, name)
 
     def test_shared_upload_file_kept_while_still_referenced(self):
         pid, url = self._upload_product("Shared Photo A")
         self.sql("UPDATE products SET image_url=? WHERE id='tulip-time'", (url,))
         self.page.reload()
         self.page.wait_for_selector("#workspace:not(.hidden) #products .item")
-        self.page.locator(f'.item[data-product-id="{pid}"] button', has_text="Delete photo").click()
-        self.page.wait_for_function(
-            f"!document.querySelector('.item[data-product-id=\"{pid}\"] .item-photo-frame')")
+        self.page.locator(f'.item[data-product-id="{pid}"] button', has_text="Delete product").click()
+        self.page.wait_for_function(f"!document.querySelector('.item[data-product-id=\"{pid}\"]')")
         self.assertTrue((self.upload_dir / Path(url).name).exists(), "file still used by tulip-time")
         self.assertEqual(self.page.locator('.item[data-product-id="tulip-time"] .item-photo-frame').count(), 1)
 

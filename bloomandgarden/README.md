@@ -26,7 +26,7 @@ Uploaded photos are stored under /opt/bloomandgarden/uploads, separate from appl
 Admin usage notes:
 - **Home** returns to the admin catalogue inside the page (no reload, session kept). It never opens the public shop.
 - **Reorder**: drag a product by its ⋮⋮ handle (mouse, touch or pen) and drop it on the left/right (or top/bottom on phones) half of another product. Keyboard: focus the handle and use the arrow keys. Escape cancels a drag. The new order is saved via `PUT /api/admin/reorder-products`; if saving fails the previous order is restored.
-- **Delete photo** removes the photo and its whole frame. The product card shrinks; the storefront shows the product without any image area or photo credit.
+- **Delete product** (on each card and in the edit form) asks for confirmation, then permanently deletes the product with its photo, name and price from the admin and the shop. The uploaded photo file is removed unless another product still uses it. Deleted starter products are not re-created on restart. Past orders keep their own copy of the name and price. Use **Hide** to take a product off the shop temporarily.
 
 Tests: `PYTHONPATH=. python -m unittest discover -s tests -v`. Browser tests (`tests/test_browser.py`) need `pip install playwright` and `python -m playwright install chromium` (or `BLOOM_CHROME_PATH=/path/to/chrome`).
 
