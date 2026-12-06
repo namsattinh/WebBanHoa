@@ -130,3 +130,12 @@ Keep these statuses separate in every report:
 7. Public storefront and admin behavior verified live.
 
 Never infer later statuses from earlier ones.
+
+## 9. Update 2026-12-06 — Claude: Home, drag-and-drop, photo frame (commit `05e95b1`)
+
+Status per section 8: (1) committed to `bloomgarden-source-extracted` ✅ (2) CI: see the GitHub Actions run for this commit (3) browser tests: ✅ run locally in headless Chrome (Playwright), 23/23 tests passed three times in a row (4) merged to master ❌ (5–7) deployed / live verified ❌ — not deployed; no VM access.
+
+- **Home (P0)**: in-page navigation to the admin catalogue; never reloads, never goes to the shop. Session kept per tab in sessionStorage (localStorage only with Remember me). Tested: Home from catalogue and Settings, Remember me on/off, reload, new tab, logout, Home on login screen.
+- **Drag and drop (P0)**: rewritten with pointer events (mouse + touch + pen) from the handle only, drop indicator, edge auto-scroll, Escape to cancel, arrow-key reordering, rollback on API failure. Tested with real mouse drag (down and up, incl. auto-scroll), touch drag in a 390px phone layout, keyboard, simulated 500 error, reload persistence, storefront order.
+- **Photo frame (P0)**: root cause found in screenshots — CSS grid stretched a photo-less card to its neighbour's height, leaving a big blank box. Fixed with `align-items:start` (admin + storefront). Also: broken images remove frame and credit, storefront lazy-image bug fixed (lazy `<img>` inside `display:none` never loads in Chrome), `/` and `/admin` sent with `Cache-Control: no-store`. Tested uploaded, external, shared-file, broken-image, repeat delete, reload and app restart.
+- Not done in this pass: P1/P2 launch items (delivery fees, customer email confirmation, privacy/terms, rate limiting, stock workflow, backup/restore test, Stripe test transaction, SMTP end-to-end).
