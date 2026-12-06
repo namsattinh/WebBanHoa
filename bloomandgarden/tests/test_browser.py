@@ -198,6 +198,31 @@ class AdminBrowserTests(unittest.TestCase):
         self.page.wait_for_selector("#login:not(.hidden)")
         self.assertFalse(self.page.is_visible("#workspace"))
 
+    def test_login_and_change_password_with_spaces_symbols_and_vietnamese(self):
+        self.login()
+        new = "Mật khẩu bộ đội!1"
+        self.page.click("#settingsBtn")
+        self.page.click("summary:has-text('Account security')")
+        self.page.fill("#newPassword", new)
+        self.page.fill("#confirmPassword", new)
+        self.page.click("#passwordForm button[type=submit]")
+        self.page.wait_for_function("document.querySelector('#passwordStatus').textContent.includes('changed successfully')")
+        # Still signed in with the new header: Settings data and catalogue load.
+        self.page.click("#homeBtn")
+        self.page.click("#adminHome button:has-text('Refresh')")
+        self.page.wait_for_selector("#products .item")
+        self.page.click("#logoutBtn")
+        # Typed like a phone keyboard would: capitalised username with a trailing space.
+        self.page.fill("#username", "Admin ")
+        self.page.fill("#password", new)
+        self.page.click("#loginForm button[type=submit]")
+        self.page.wait_for_selector("#workspace:not(.hidden) #products .item")
+        self.assertFalse(self.page.is_visible("#login"))
+        # Restore the original password for the other tests.
+        self.page.evaluate("""p => fetch('/api/admin/change-password',{method:'POST',headers:{Authorization:authHeader,'Content-Type':'application/json'},
+            body:JSON.stringify({new_password:p,confirm_password:p})}).then(r=>r.status)""", PASSWORD)
+        (self.db_path.parent / "admin_auth.json").unlink(missing_ok=True)
+
     def test_remember_me_keeps_admin_signed_in_in_new_tab(self):
         self.login(remember=True)
         self.assertIsNotNone(self.page.evaluate("localStorage.getItem('bg_admin_auth')"))

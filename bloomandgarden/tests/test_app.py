@@ -203,6 +203,46 @@ class StoreApiTests(unittest.TestCase):
             conn.execute("DELETE FROM deleted_products WHERE id='potted-hydrangea'")
         init_db()
 
+    def test_login_with_space_symbols_unicode_and_username_case(self):
+        main = ("admin", "ci-test-admin-secret")
+        for new in ("Hoa dep!9", "Mật khẩu bộ đội!7"):
+            r = self.client.post("/api/admin/change-password", auth=main,
+                                 json={"new_password": new, "confirm_password": new})
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual(self.client.get("/api/admin/products", auth=("admin", new)).status_code, 200, new)
+            self.assertEqual(self.client.get("/api/admin/products", auth=("Admin", new)).status_code, 200)
+            self.assertEqual(self.client.get("/api/admin/products", auth=(" admin ", new)).status_code, 200)
+            self.assertEqual(self.client.get("/api/admin/products", auth=("admin", new + " ")).status_code, 401)
+            main = ("admin", new)
+        self.assertEqual(self.client.get("/api/admin/products", auth=("admin", "ci-test-admin-secret")).status_code, 401)
+        self.assertEqual(self.client.get("/api/admin/products", headers={"Authorization": "Basic !!!"}).status_code, 401)
+
+    def test_secondary_admin_changes_only_own_password(self):
+        main = ("admin", "ci-test-admin-secret")
+        created = self.client.post("/api/admin/users", auth=main, json={
+            "username": "helper1", "password": "helperpass1", "confirm_password": "helperpass1"})
+        self.assertIn(created.status_code, (200, 409), created.text)
+        r = self.client.post("/api/admin/change-password", auth=("helper1", "helperpass1"),
+                             json={"new_password": "helper new 2", "confirm_password": "helper new 2"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self.client.get("/api/admin/products", auth=main).status_code, 200,
+                         "main admin password must not change when another admin changes theirs")
+        self.assertEqual(self.client.get("/api/admin/products", auth=("helper1", "helper new 2")).status_code, 200)
+        self.assertEqual(self.client.get("/api/admin/products", auth=("helper1", "helperpass1")).status_code, 401)
+        dup = self.client.post("/api/admin/users", auth=main, json={
+            "username": "ADMIN", "password": "whatever12", "confirm_password": "whatever12"})
+        self.assertEqual(dup.status_code, 409)
+
+    def test_reset_admin_password_cli(self):
+        from unittest import mock
+        from app import reset_admin_password
+        with mock.patch("getpass.getpass", side_effect=["Reset pw!5", "Reset pw!5"]):
+            self.assertEqual(reset_admin_password.main(), 0)
+        self.assertEqual(self.client.get("/api/admin/products", auth=("admin", "Reset pw!5")).status_code, 200)
+        with mock.patch("getpass.getpass", side_effect=["a", "b"]):
+            self.assertEqual(reset_admin_password.main(), 1)
+        self.assertEqual(self.client.get("/api/admin/products", auth=("admin", "Reset pw!5")).status_code, 200)
+
     def test_checkout_is_disabled_without_secret(self):
         response = self.client.post("/api/checkout", json={"order_id": 1})
         self.assertEqual(response.status_code, 503)

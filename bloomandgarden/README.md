@@ -23,6 +23,12 @@ The admin dashboard supports:
 
 Uploaded photos are stored under /opt/bloomandgarden/uploads, separate from application source files, and survive application updates. Product management endpoints require HTTP Basic authentication. The browser keeps the sign-in in sessionStorage for the current tab only (so a reload does not log the admin out); it is written to localStorage only when "Remember me on this device" is ticked. Logout clears both.
 
+Forgot or cannot use the admin password? On the VM run (the password is typed at a hidden prompt):
+
+    cd /opt/bloomandgarden && sudo BLOOM_DB_PATH=/opt/bloomandgarden/data/store.db venv/bin/python -m app.reset_admin_password
+
+This writes `data/admin_auth.json`, which takes precedence over `ADMIN_PASSWORD` in `/etc/bloomandgarden.env` (editing the env file has no effect once a password was changed in the admin). Passwords may contain spaces, symbols and Vietnamese letters; the username is not case-sensitive.
+
 Admin usage notes:
 - **Home** returns to the admin catalogue inside the page (no reload, session kept). It never opens the public shop.
 - **Reorder**: drag a product by its ⋮⋮ handle (mouse, touch or pen) and drop it on the left/right (or top/bottom on phones) half of another product. Keyboard: focus the handle and use the arrow keys. Escape cancels a drag. The new order is saved via `PUT /api/admin/reorder-products`; if saving fails the previous order is restored.

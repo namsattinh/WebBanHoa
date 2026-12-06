@@ -19,7 +19,9 @@ from typing import Optional
 from fastapi import FastAPI, HTTPException, Request, Depends, UploadFile, File, Form
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi.security import HTTPBasicCredentials
+import base64
+import binascii
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field
 
@@ -92,7 +94,28 @@ PRODUCTS = [
 app = FastAPI(title="Bloom & Garden API", version="0.2.0")
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
-security = HTTPBasic(auto_error=False)
+def security(request: Request) -> Optional[HTTPBasicCredentials]:
+    """HTTP Basic credentials decoded as UTF-8.
+
+    FastAPI's HTTPBasic decodes the header as ASCII only, so any password containing a
+    non-ASCII character (for example Vietnamese letters such as "ộ") was always rejected.
+    """
+    header = request.headers.get("Authorization", "")
+    scheme, _, param = header.partition(" ")
+    if scheme.lower() != "basic" or not param:
+        return None
+    try:
+        raw = base64.b64decode(param.strip(), validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    try:
+        decoded = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        decoded = raw.decode("latin-1")
+    username, sep, password = decoded.partition(":")
+    if not sep:
+        return None
+    return HTTPBasicCredentials(username=username.strip(), password=password)
 
 def db():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -196,17 +219,18 @@ def require_admin(credentials: HTTPBasicCredentials = Depends(security)):
     if not credentials:
         raise HTTPException(401, "Admin sign-in required.", headers={"WWW-Authenticate": "Basic"})
     username, password = credentials.username, credentials.password
-    expected_user = os.getenv("ADMIN_USERNAME", "admin")
-    if hmac.compare_digest(username, expected_user) and _admin_password_matches(password):
-        return username
+    expected_user = os.getenv("ADMIN_USERNAME", "admin").strip()
+    if hmac.compare_digest(username.casefold().encode("utf-8"), expected_user.casefold().encode("utf-8")) and _admin_password_matches(password):
+        return expected_user
     with closing(db()) as conn:
-        row = conn.execute("SELECT salt,password_hash FROM admin_users WHERE username=? COLLATE NOCASE", (username,)).fetchone()
+        row = conn.execute("SELECT username,salt,password_hash FROM admin_users WHERE username=? COLLATE NOCASE", (username,)).fetchone()
     if row:
+        row_username = row["username"]
         salt = bytes.fromhex(row["salt"])
         expected = bytes.fromhex(row["password_hash"])
         actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 310000)
         if hmac.compare_digest(actual, expected):
-            return username
+            return "db:" + row_username
     raise HTTPException(401, "Admin sign-in required.", headers={"WWW-Authenticate": "Basic"})
 
 def get_store_setting(key: str) -> Optional[str]:
@@ -242,6 +266,8 @@ def create_admin_user(payload: CreateAdminRequest, _: str = Depends(require_admi
     username = payload.username.strip()
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{2,31}", username):
         raise HTTPException(400, "Username must be 3–32 characters and use only letters, numbers, dot, underscore or hyphen.")
+    if username.casefold() == os.getenv("ADMIN_USERNAME", "admin").strip().casefold():
+        raise HTTPException(409, "That admin username already exists.")
     if payload.password != payload.confirm_password:
         raise HTTPException(400, "The passwords do not match.")
     if not re.search(r"[A-Za-z]", payload.password) or not re.search(r"[0-9]", payload.password):
@@ -261,12 +287,10 @@ class ChangePasswordRequest(BaseModel):
     new_password: str = Field(min_length=1, max_length=128)
     confirm_password: str = Field(min_length=1, max_length=128)
 
-@app.post("/api/admin/change-password")
-def change_admin_password(payload: ChangePasswordRequest, _: str = Depends(require_admin)):
-    if payload.new_password != payload.confirm_password:
-        raise HTTPException(400, "New passwords do not match.")
+def write_main_admin_password(new_password: str):
+    """Store the main admin password hash in data/admin_auth.json (takes precedence over ADMIN_PASSWORD)."""
     salt = secrets.token_bytes(16)
-    digest = hashlib.pbkdf2_hmac("sha256", payload.new_password.encode("utf-8"), salt, 310000)
+    digest = hashlib.pbkdf2_hmac("sha256", new_password.encode("utf-8"), salt, 310000)
     record = {"algorithm": "pbkdf2_sha256", "iterations": 310000,
               "salt": salt.hex(), "password_hash": digest.hex()}
     ADMIN_AUTH_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -285,6 +309,22 @@ def change_admin_password(payload: ChangePasswordRequest, _: str = Depends(requi
         except OSError:
             pass
         raise HTTPException(500, "Unable to save the new admin password.")
+
+@app.post("/api/admin/change-password")
+def change_admin_password(payload: ChangePasswordRequest, identity: str = Depends(require_admin)):
+    if payload.new_password != payload.confirm_password:
+        raise HTTPException(400, "New passwords do not match.")
+    if identity.startswith("db:"):
+        # A secondary admin changes only its own password (previously this overwrote the
+        # main "admin" password instead, locking the main admin out).
+        salt = secrets.token_bytes(16)
+        digest = hashlib.pbkdf2_hmac("sha256", payload.new_password.encode("utf-8"), salt, 310000)
+        with closing(db()) as conn:
+            conn.execute("UPDATE admin_users SET salt=?,password_hash=? WHERE username=? COLLATE NOCASE",
+                         (salt.hex(), digest.hex(), identity[3:]))
+            conn.commit()
+    else:
+        write_main_admin_password(payload.new_password)
     return {"ok": True, "message": "Admin password changed."}
 
 def save_product_image(upload: UploadFile):
