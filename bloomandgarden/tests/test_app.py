@@ -48,7 +48,8 @@ class StoreApiTests(unittest.TestCase):
             "items": [{"product_id": "soft-romance", "quantity": 2}]
         })
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["total_cents"], 25800)
+        self.assertEqual(response.json()["total_cents"], 25800 + 5000)  # default delivery: $50 per trip
+        self.assertEqual(response.json()["delivery_cents"], 5000)
         self.assertFalse(response.json()["checkout_available"])
         self.assertFalse(response.json()["notification_sent"])
 
@@ -260,6 +261,7 @@ class StoreApiTests(unittest.TestCase):
 
     def test_deposit_payment_flow_and_admin_orders(self):
         auth = ("admin", "ci-test-admin-secret")
+        self.addCleanup(lambda: self.client.put("/api/admin/settings/payments", auth=auth, json={}))
         self.assertEqual(self.client.put("/api/admin/settings/payments", json={}).status_code, 401)
         # No bank account yet: no payment method offered, order is an enquiry.
         self.client.put("/api/admin/settings/payments", auth=auth, json={"account_number": ""})
@@ -284,10 +286,11 @@ class StoreApiTests(unittest.TestCase):
         self.assertEqual(order.status_code, 200, order.text)
         o = order.json()
         self.assertEqual(o["subtotal_cents"], 18800)
-        self.assertEqual(o["gst_cents"], 2820)
-        self.assertEqual(o["total_cents"], 21620)
-        self.assertEqual(o["deposit_cents"], 2162)
-        self.assertEqual(o["balance_cents"], 21620 - 2162)
+        self.assertEqual(o["delivery_cents"], 5000)
+        self.assertEqual(o["gst_cents"], 3570)  # 15% of goods + delivery
+        self.assertEqual(o["total_cents"], 27370)
+        self.assertEqual(o["deposit_cents"], 2737)
+        self.assertEqual(o["balance_cents"], 27370 - 2737)
         self.assertEqual(o["bank_transfer"]["account_number"], "12-3456-7890123-00")
         self.assertEqual(o["bank_transfer"]["reference"], f"BG{o['order_id']}")
         self.assertFalse(o["checkout_available"])
@@ -300,7 +303,7 @@ class StoreApiTests(unittest.TestCase):
         # Admin order list and status updates.
         self.assertEqual(self.client.get("/api/admin/orders").status_code, 401)
         listed = next(x for x in self.client.get("/api/admin/orders", auth=auth).json() if x["id"] == o["order_id"])
-        self.assertEqual((listed["deposit_cents"], listed["gst_cents"], listed["subtotal_cents"]), (2162, 2820, 18800))
+        self.assertEqual((listed["deposit_cents"], listed["gst_cents"], listed["subtotal_cents"]), (2737, 3570, 18800))
         self.assertEqual(listed["payment_method"], "deposit_transfer")
         self.assertEqual(len(listed["items"]), 2)
         upd = self.client.put(f"/api/admin/orders/{o['order_id']}", auth=auth,
@@ -316,6 +319,39 @@ class StoreApiTests(unittest.TestCase):
                                          json={"status": "confirmed"}).status_code, 404)
         # Restore default (no bank account) for other tests.
         self.client.put("/api/admin/settings/payments", auth=auth, json={})
+
+    def test_pickup_and_delivery_fee_per_trip(self):
+        auth = ("admin", "ci-test-admin-secret")
+        base = {"customer_name": "Trip Tester", "email": "t@example.com", "phone": "021 555 0000"}
+        try:
+            self.client.put("/api/admin/settings/payments", auth=auth, json={})
+            cfg = self.client.get("/api/store-config").json()
+            self.assertEqual((cfg["delivery_fee_cents"], cfg["items_per_trip"]), (5000, 10))
+            def order(fulfilment, qty, address="5 Queen Street, Auckland"):
+                items = [{"product_id": "floral-gift", "quantity": min(qty, 20)}]
+                if qty > 20:
+                    items.append({"product_id": "tulip-time", "quantity": qty - 20})
+                body = {**base, "fulfilment": fulfilment, "items": items}
+                if address is not None:
+                    body["delivery_address"] = address
+                return self.client.post("/api/orders", json=body)
+            pickup = order("pickup", 3, address=None)
+            self.assertEqual(pickup.status_code, 200, pickup.text)
+            self.assertEqual((pickup.json()["delivery_cents"], pickup.json()["total_cents"]), (0, 3 * 5900))
+            self.assertEqual(order("delivery", 3, address=None).status_code, 422)
+            self.assertEqual(order("delivery", 3, address="   ").status_code, 422)
+            for qty, trips in ((1, 1), (10, 1), (11, 2), (20, 2), (21, 3)):
+                r = order("delivery", qty).json()
+                self.assertEqual((r["delivery_trips"], r["delivery_cents"]), (trips, trips * 5000), qty)
+            self.assertEqual(self.client.post("/api/orders", json={**base, "fulfilment": "drone",
+                "delivery_address": "5 Queen Street", "items": [{"product_id": "floral-gift", "quantity": 1}]}).status_code, 422)
+            self.client.put("/api/admin/settings/payments", auth=auth, json={"delivery_fee_cents": 4000, "items_per_trip": 5})
+            r = order("delivery", 6).json()
+            self.assertEqual((r["delivery_trips"], r["delivery_cents"]), (2, 8000))
+            listed = next(x for x in self.client.get("/api/admin/orders", auth=auth).json() if x["id"] == pickup.json()["order_id"])
+            self.assertEqual(listed["fulfilment"], "pickup")
+        finally:
+            self.client.put("/api/admin/settings/payments", auth=auth, json={})
 
     def test_uploaded_photo_is_enhanced_and_original_kept(self):
         from app.main import ORIGINALS_DIR, enhance_photo

@@ -36,7 +36,7 @@ CURRENCY = "nzd"
 logger = logging.getLogger("bloomandgarden.orders")
 
 
-def send_order_notification(order_id: int, customer_name: str, email: str, phone: str, address: str, message: Optional[str], items: list, total_cents: int, payment_method: str = "enquiry") -> bool:
+def send_order_notification(order_id: int, customer_name: str, email: str, phone: str, address: str, message: Optional[str], items: list, total_cents: int, payment_method: str = "enquiry", delivery_cents: int = 0, fulfilment: str = "delivery") -> bool:
     """Send the store an order email when SMTP settings are configured."""
     recipient = get_store_setting("order_notification_email") or os.getenv("ORDER_NOTIFICATION_EMAIL", "")
     required = ("SMTP_HOST", "SMTP_FROM_EMAIL")
@@ -51,7 +51,10 @@ def send_order_notification(order_id: int, customer_name: str, email: str, phone
     lines = [f"New order enquiry #{order_id}", "", f"Customer: {customer_name}", f"Email: {email}", f"Phone: {phone}", f"Delivery address: {address}", f"Customer message: {message or '—'}", "", "Order items:"]
     for item in items:
         lines.append(f"- {item['name']} x {item['quantity']} — NZ${item['line_total_cents'] / 100:.2f}")
-    gst = gst_for(sum(i["line_total_cents"] for i in items))
+    lines.append(f"Fulfilment: {'Pickup from the shop' if fulfilment == 'pickup' else 'Delivery'}")
+    if delivery_cents:
+        lines.append(f"Delivery fee: NZ${delivery_cents / 100:.2f}")
+    gst = gst_for(sum(i["line_total_cents"] for i in items) + delivery_cents)
     if gst:
         lines.append(f"GST ({payment_settings()['gst_percent']:g}%): NZ${gst / 100:.2f}")
     lines.extend(["", f"Payment: {PAYMENT_LABELS.get(payment_method, payment_method)}"])
@@ -169,7 +172,10 @@ def init_db():
                                 ("payment_method", "TEXT NOT NULL DEFAULT 'enquiry'"),
                                 ("deposit_cents", "INTEGER NOT NULL DEFAULT 0"),
                                 ("subtotal_cents", "INTEGER"), ("gst_cents", "INTEGER NOT NULL DEFAULT 0"),
-                                ("gst_percent", "REAL NOT NULL DEFAULT 0")):
+                                ("gst_percent", "REAL NOT NULL DEFAULT 0"),
+                                ("fulfilment", "TEXT NOT NULL DEFAULT 'delivery'"),
+                                ("delivery_cents", "INTEGER NOT NULL DEFAULT 0"),
+                                ("delivery_trips", "INTEGER NOT NULL DEFAULT 0")):
             if col not in order_columns:
                 conn.execute(f"ALTER TABLE orders ADD COLUMN {col} {definition}")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_stripe_session ON orders(stripe_session_id) WHERE stripe_session_id IS NOT NULL")
@@ -567,7 +573,8 @@ class OrderRequest(BaseModel):
     customer_name: str = Field(min_length=2, max_length=120)
     email: str = Field(min_length=5, max_length=254)
     phone: str = Field(min_length=7, max_length=40)
-    delivery_address: str = Field(min_length=8, max_length=500)
+    fulfilment: str = Field(default="delivery", pattern="^(delivery|pickup)$")
+    delivery_address: Optional[str] = Field(default=None, max_length=500)
     message: Optional[str] = Field(default=None, max_length=500)
     items: list[OrderItem] = Field(min_length=1, max_length=30)
     payment_method: Optional[str] = Field(default=None, max_length=30)
@@ -584,6 +591,18 @@ def set_store_setting(key: str, value: str):
         conn.execute("INSERT INTO store_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                      (key, value))
         conn.commit()
+
+def _int_setting(value, default: int, lo: int, hi: int) -> int:
+    try:
+        return min(hi, max(lo, int(value)))
+    except (TypeError, ValueError):
+        return default
+
+def delivery_fee_for(quantity: int) -> tuple[int, int]:
+    """Delivery fee: a flat fee per trip, each trip carrying up to `items_per_trip` items."""
+    cfg = payment_settings()
+    trips = -(-quantity // cfg["items_per_trip"]) if quantity > 0 else 0
+    return trips * cfg["delivery_fee_cents"], trips
 
 def payment_settings() -> dict:
     raw = get_store_setting("payment_settings")
@@ -602,6 +621,8 @@ def payment_settings() -> dict:
     return {
         "gst_percent": min(50.0, max(0.0, gst)),
         "deposit_percent": min(100, max(1, pct)),
+        "delivery_fee_cents": _int_setting(data.get("delivery_fee_cents"), 5000, 0, 100000),
+        "items_per_trip": _int_setting(data.get("items_per_trip"), 10, 1, 500),
         "card_enabled": bool(data.get("card_enabled", False)),
         "bank_name": str(data.get("bank_name", "")),
         "account_name": str(data.get("account_name", "")),
@@ -641,10 +662,13 @@ def store_config():
     methods = enabled_payment_methods()
     cfg = payment_settings()
     return {"currency": CURRENCY, "deposit_percent": cfg["deposit_percent"], "gst_percent": cfg["gst_percent"],
+            "delivery_fee_cents": cfg["delivery_fee_cents"], "items_per_trip": cfg["items_per_trip"],
             "payment_methods": [{"id": m, "label": PAYMENT_LABELS[m]} for m in methods]}
 
 class PaymentSettingsRequest(BaseModel):
     gst_percent: float = Field(default=0, ge=0, le=50)
+    delivery_fee_cents: int = Field(default=5000, ge=0, le=100000)
+    items_per_trip: int = Field(default=10, ge=1, le=500)
     deposit_percent: int = Field(default=10, ge=1, le=100)
     card_enabled: bool = False
     bank_name: str = Field(default="", max_length=80)
@@ -678,7 +702,7 @@ PAYMENT_STATUSES = ("unpaid", "deposit_paid", "paid", "refunded")
 def admin_orders(_: str = Depends(require_admin)):
     with closing(db()) as conn:
         rows = conn.execute("""SELECT id,customer_name,email,phone,delivery_address,message,items_json,
-            total_cents,deposit_cents,subtotal_cents,gst_cents,gst_percent,status,payment_status,payment_method,created_at FROM orders ORDER BY id DESC LIMIT 200""").fetchall()
+            total_cents,deposit_cents,subtotal_cents,gst_cents,gst_percent,fulfilment,delivery_cents,delivery_trips,status,payment_status,payment_method,created_at FROM orders ORDER BY id DESC LIMIT 200""").fetchall()
     result = []
     for r in rows:
         item = dict(r)
@@ -739,6 +763,11 @@ def create_order(order: OrderRequest):
     payment_method = order.payment_method or (methods[0] if methods else "enquiry")
     if order.payment_method is not None and order.payment_method not in methods:
         raise HTTPException(400, "Please choose an available payment method.")
+    address = (order.delivery_address or "").strip()
+    if order.fulfilment == "delivery" and len(address) < 8:
+        raise HTTPException(422, "Please enter the full delivery address.")
+    if order.fulfilment == "pickup":
+        address = "Pickup at 28 Morton Avenue, Forrest Hill"
     with closing(db()) as conn:
         ids = [item.product_id for item in order.items]
         placeholders = ",".join("?" for _ in ids)
@@ -758,25 +787,30 @@ def create_order(order: OrderRequest):
                 "quantity": item.quantity, "unit_price_cents": product["price_cents"],
                 "line_total_cents": line_total})
         subtotal = total
-        gst_cents = gst_for(subtotal)
+        quantity = sum(item.quantity for item in order.items)
+        delivery_cents, trips = delivery_fee_for(quantity) if order.fulfilment == "delivery" else (0, 0)
+        # GST applies to the goods and the delivery charge.
+        gst_cents = gst_for(subtotal + delivery_cents)
         gst_percent = payment_settings()["gst_percent"]
-        total = subtotal + gst_cents
+        total = subtotal + delivery_cents + gst_cents
         if payment_method == "deposit_transfer":
             deposit_cents = deposit_for(total)
         cur = conn.execute("""INSERT INTO orders
             (customer_name,email,phone,delivery_address,message,items_json,total_cents,payment_method,deposit_cents,
-             subtotal_cents,gst_cents,gst_percent)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (order.customer_name, order.email, order.phone, order.delivery_address,
+             subtotal_cents,gst_cents,gst_percent,fulfilment,delivery_cents,delivery_trips)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (order.customer_name, order.email, order.phone, address,
              order.message, json.dumps(line_items), total, payment_method, deposit_cents,
-             subtotal, gst_cents, gst_percent))
+             subtotal, gst_cents, gst_percent, order.fulfilment, delivery_cents, trips))
         conn.commit()
         order_id = cur.lastrowid
     notification_sent = send_order_notification(order_id, order.customer_name, order.email,
-        order.phone, order.delivery_address, order.message, line_items, total, payment_method)
+        order.phone, address, order.message, line_items, total, payment_method,
+        delivery_cents=delivery_cents, fulfilment=order.fulfilment)
     return {"order_id": order_id, "status": "pending",
         "payment_status": "unpaid", "payment_method": payment_method,
         "subtotal_cents": subtotal, "gst_cents": gst_cents, "gst_percent": gst_percent,
+        "fulfilment": order.fulfilment, "delivery_cents": delivery_cents, "delivery_trips": trips,
         "deposit_cents": deposit_cents, "balance_cents": total - deposit_cents,
         "bank_transfer": bank_details(order_id) if payment_method == "deposit_transfer" else None,
         "checkout_available": payment_method == "card" or (order.payment_method is None and bool(os.getenv("STRIPE_SECRET_KEY"))),
@@ -800,8 +834,10 @@ def create_checkout_session(payload: CheckoutRequest, request: Request):
             raise HTTPException(404, "Order not found.")
         if order["payment_status"] == "paid" or order["status"] == "cancelled":
             raise HTTPException(409, "This order is no longer payable.")
-        row = conn.execute("SELECT items_json,gst_cents FROM orders WHERE id=?", (payload.order_id,)).fetchone()
+        row = conn.execute("SELECT items_json,gst_cents,delivery_cents FROM orders WHERE id=?", (payload.order_id,)).fetchone()
         items = json.loads(row[0])
+        if row[2]:
+            items.append({"name": "Delivery", "unit_price_cents": row[2], "quantity": 1})
         if row[1]:
             items.append({"name": "GST", "unit_price_cents": row[1], "quantity": 1})
     stripe.api_key = secret_key

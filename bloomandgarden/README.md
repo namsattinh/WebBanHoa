@@ -31,6 +31,8 @@ This writes `data/admin_auth.json`, which takes precedence over `ADMIN_PASSWORD`
 
 Payments: customers pay a deposit (default 10% of the invoice total) by bank transfer when they order, using reference `BG<order number>`, and pay the balance in cash or by bank transfer on delivery/pickup. Enter the bank account, deposit % and GST rate in Admin → Settings → Payments; the checkout option appears once a bank account is saved. GST is added on top of product prices and shown on the bag, checkout and confirmation. Orders and their payment status (unpaid / deposit paid / fully paid / refunded) are managed in Admin → Orders. Stripe card payment stays off unless enabled there and keys are configured.
 
+Delivery: at checkout the customer chooses **Delivery** or free **Pickup** (28 Morton Avenue; no address needed). Delivery costs a flat fee per trip (default NZ$50, up to 10 items per trip, so 11–20 items = 2 trips); both values are set in Admin → Settings → Payments. GST is calculated on goods plus delivery. The delivery address field suggests New Zealand addresses as the customer types, using OpenStreetMap data from the free Photon service (photon.komoot.io, no key; the typed text is sent to that service).
+
 Photos: new uploads are automatically finished (levels, colour, sharpening); the unedited original is kept privately in `data/photo-originals/`. Admin → Settings → Photo quality → "Enhance existing photos" applies the finish once to older uploads. Storefront photos open in a zoom viewer with a slider (1×–4×), +/− buttons, mouse wheel, drag to pan and double-click.
 
 Admin usage notes:

@@ -307,7 +307,42 @@ class AdminBrowserTests(unittest.TestCase):
         self.page.keyboard.press("Escape")
         self.assertFalse(self.page.is_visible("#lightbox"))
 
+    def _mock_photon(self):
+        import json as _json
+        body = _json.dumps({"features": [
+            {"properties": {"countrycode": "NZ", "housenumber": "28", "street": "Morton Avenue", "district": "Forrest Hill",
+                            "city": "Devonport-Takapuna", "postcode": "0620"}},
+            {"properties": {"countrycode": "NZ", "housenumber": "28", "street": "Morton Street", "district": "Remuera",
+                            "city": "Auckland", "postcode": "1050"}},
+            {"properties": {"countrycode": "AU", "housenumber": "28", "street": "Morton Road", "city": "Sydney"}}]})
+        self.context.route("https://photon.komoot.io/**", lambda route: route.fulfill(
+            status=200, content_type="application/json", body=body, headers={"Access-Control-Allow-Origin": "*"}))
+
+    def test_pickup_needs_no_address_and_has_no_fee(self):
+        self.page.goto(self.base + "/")
+        self.page.wait_for_selector("#products .product")
+        for i in range(12):
+            self.page.locator("#products .product", has=self.page.locator("h3", has_text="The Little Floral Gift")).locator(".add").click()
+        self.page.click(".bag-btn")
+        self.page.click("#nextBtn")
+        self.assertEqual(self.page.text_content("#deliveryLabel"), "Delivery (2 trips)")
+        self.assertEqual(self.page.text_content("#deliveryFee"), "$100.00")
+        self.page.click("#fulfilSeg label:has-text('Pickup')")
+        self.assertTrue(self.page.is_hidden("#addr"))
+        self.assertEqual(self.page.text_content("#deliveryFee"), "Free")
+        self.assertEqual(self.page.text_content("#total"), "$708.00")
+        self.page.fill("[name=customer_name]", "Pickup Person")
+        self.page.fill("[name=email]", "p@example.com")
+        self.page.fill("[name=phone]", "021 555 9999")
+        self.page.click("#nextBtn")
+        self.page.wait_for_selector("#viewDone:not([hidden])")
+        oid = self.sql("SELECT MAX(id) FROM orders")[0][0]
+        self.assertEqual(self.sql("SELECT fulfilment,delivery_cents,total_cents FROM orders WHERE id=?", (oid,))[0],
+                         ("pickup", 0, 70800))
+        self.assertIn("Pickup", self.page.text_content("#result"))
+
     def test_checkout_with_10_percent_deposit(self):
+        self._mock_photon()
         self.page.goto(self.base + "/")
         self.page.evaluate("""p => fetch('/api/admin/settings/payments',{method:'PUT',headers:{'Content-Type':'application/json',
             Authorization:'Basic '+btoa('admin:'+p)},body:JSON.stringify({gst_percent:15,deposit_percent:10,bank_name:'ANZ',
@@ -321,29 +356,40 @@ class AdminBrowserTests(unittest.TestCase):
         self.page.click(".qty button[aria-label='Increase']")
         self.assertEqual(self.page.text_content("#subtotal"), "$258.00")
         self.assertEqual(self.page.text_content("#gstLabel"), "GST (15%)")
-        self.assertEqual(self.page.text_content("#gst"), "$38.70")
-        self.assertIn("$296.70", self.page.text_content("#total"))
+        self.assertEqual(self.page.text_content("#deliveryFee"), "$50.00")
+        self.assertEqual(self.page.text_content("#gst"), "$46.20")  # 15% of goods + delivery
+        self.assertEqual(self.page.text_content("#total"), "$354.20")
         self.page.click("#nextBtn")
         self.page.wait_for_selector("#payOptions input[value=deposit_transfer]")
-        self.assertIn("10% deposit ($29.67)", self.page.text_content("#payOptions"))
+        self.assertIn("10% deposit ($35.42)", self.page.text_content("#payOptions"))
         self.page.click("#nextBtn")  # empty form -> validation message, no order
         self.assertTrue(self.page.is_visible("#formError"))
         self.page.fill("[name=customer_name]", "Browser Buyer")
         self.page.fill("[name=email]", "buyer@example.com")
         self.page.fill("[name=phone]", "021 555 1234")
-        self.page.fill("[name=delivery_address]", "1 Queen Street, Auckland")
+        # Address suggestions (Photon mocked): typing shows NZ suggestions, picking fills the field.
+        self.page.type("#addr", "28 Morton", delay=20)
+        self.page.wait_for_selector("#addrList:not([hidden]) li[role=option]")
+        self.assertIn("Forrest Hill", self.page.text_content("#addrList"))
+        self.assertNotIn("Sydney", self.page.text_content("#addrList"))
+        self.page.keyboard.press("ArrowDown")
+        self.page.keyboard.press("Enter")
+        self.assertEqual(self.page.input_value("#addr"), "28 Morton Avenue, Forrest Hill, Devonport-Takapuna, 0620")
+        self.assertTrue(self.page.is_hidden("#addrList"))
         self.page.click("#nextBtn")
         self.page.wait_for_selector("#viewDone:not([hidden]) .bank")
         done = self.page.text_content("#result")
         self.assertIn("GST (15%)", done)
-        self.assertIn("$296.70", done)
-        self.assertIn("$29.67", done)
-        self.assertIn("$267.03", done)
+        self.assertIn("$354.20", done)
+        self.assertIn("$35.42", done)
+        self.assertIn("$318.78", done)
         self.assertIn("12-3456-7890123-00", done)
         oid = self.sql("SELECT MAX(id) FROM orders")[0][0]
         self.assertIn(f"BG{oid}", done)
         self.assertEqual(self.sql("SELECT payment_method,deposit_cents,total_cents FROM orders WHERE id=?", (oid,))[0],
-                         ("deposit_transfer", 2967, 29670))
+                         ("deposit_transfer", 3542, 35420))
+        self.assertEqual(self.sql("SELECT delivery_address,fulfilment,delivery_cents FROM orders WHERE id=?", (oid,))[0],
+                         ("28 Morton Avenue, Forrest Hill, Devonport-Takapuna, 0620", "delivery", 5000))
         self.assertEqual(self.page.text_content("#count"), "0")
         # Admin sees the order on the Orders page and can mark the deposit paid.
         self.login()
