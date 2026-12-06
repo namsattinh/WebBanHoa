@@ -76,3 +76,14 @@ Register https://bloomandgarden.duckdns.org/api/stripe/webhook as a Stripe webho
 ## Before accepting public orders
 
 Still required: real delivery fee rules, email confirmations, privacy/terms pages, spam/rate limiting, product stock and seasonal availability procedures, backup/restore testing, and a successful Stripe test-mode transaction. The website should not be described as fully production-ready until these are complete.
+
+
+## Development handover
+
+For continuation of the existing implementation, read the repository-root documents before changing code:
+
+- [Project handover](../HANDOVER.md)
+- [Claude continuation task](../CLAUDE_TASK.md)
+- [GitHub task / acceptance criteria](https://github.com/namsattinh/WebBanHoa/issues/1)
+
+These documents describe implemented changes, outstanding bugs, production safety constraints and release verification requirements.
