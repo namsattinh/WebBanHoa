@@ -320,6 +320,20 @@ class StoreApiTests(unittest.TestCase):
         # Restore default (no bank account) for other tests.
         self.client.put("/api/admin/settings/payments", auth=auth, json={})
 
+    def test_google_maps_key_setting(self):
+        auth = ("admin", "ci-test-admin-secret")
+        try:
+            self.assertEqual(self.client.get("/api/store-config").json()["google_maps_key"], "")
+            bad = self.client.put("/api/admin/settings/payments", auth=auth, json={"google_maps_key": "not a key!"})
+            self.assertEqual(bad.status_code, 400)
+            key = "AIzaSyTestKey_1234567890abcdefXYZ"
+            ok = self.client.put("/api/admin/settings/payments", auth=auth, json={"google_maps_key": f"  {key} "})
+            self.assertEqual(ok.status_code, 200, ok.text)
+            self.assertEqual(ok.json()["google_maps_key"], key)
+            self.assertEqual(self.client.get("/api/store-config").json()["google_maps_key"], key)
+        finally:
+            self.client.put("/api/admin/settings/payments", auth=auth, json={})
+
     def test_pickup_and_delivery_fee_per_trip(self):
         auth = ("admin", "ci-test-admin-secret")
         base = {"customer_name": "Trip Tester", "email": "t@example.com", "phone": "021 555 0000"}

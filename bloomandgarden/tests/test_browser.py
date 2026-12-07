@@ -318,6 +318,76 @@ class AdminBrowserTests(unittest.TestCase):
         self.context.route("https://photon.komoot.io/**", lambda route: route.fulfill(
             status=200, content_type="application/json", body=body, headers={"Access-Control-Allow-Origin": "*"}))
 
+    def _start_checkout(self):
+        self.page.goto(self.base + "/")
+        self.page.wait_for_selector("#products .product .add")
+        self.page.locator("#products .add").first.click()
+        self.page.click(".bag-btn")
+        self.page.click("#nextBtn")
+
+    def test_partial_street_with_house_number_suggests_full_address(self):
+        import json as _json
+        from urllib.parse import urlparse, parse_qs
+        streets = _json.dumps({"features": [
+            {"properties": {"countrycode": "NZ", "osm_key": "highway", "name": "Morton Avenue", "district": "Forrest Hill",
+                            "city": "Devonport-Takapuna", "postcode": "0620"}},
+            {"properties": {"countrycode": "NZ", "osm_key": "highway", "name": "Mortimer Pass", "district": "Newmarket",
+                            "city": "Auckland", "postcode": "1023"}}]})
+        seen = []
+        def handler(route):
+            qs = parse_qs(urlparse(route.request.url).query)
+            seen.append((qs.get("q", [""])[0], qs.get("osm_tag", [""])[0]))
+            body = streets if qs.get("osm_tag") == ["highway"] else '{"features": []}'
+            route.fulfill(status=200, content_type="application/json", body=body,
+                          headers={"Access-Control-Allow-Origin": "*"})
+        self.context.route("https://photon.komoot.io/**", handler)
+        self._start_checkout()
+        self.page.type("#addr", "30 mort", delay=25)
+        self.page.wait_for_selector("#addrList:not([hidden]) li[role=option]")
+        options = self.page.eval_on_selector_all("#addrList li[role=option]", "els => els.map(e => e.firstChild.textContent)")
+        self.assertEqual(options[0], "30 Morton Avenue")
+        self.assertIn(("mort", "highway"), seen)
+        self.assertIn("OpenStreetMap", self.page.text_content("#addrList"))
+        self.page.locator("#addrList li[role=option]").first.dispatch_event("mousedown")
+        self.assertEqual(self.page.input_value("#addr"), "30 Morton Avenue, Forrest Hill, Devonport-Takapuna, 0620")
+
+    def _set_maps_key(self, key):
+        self.page.evaluate("""([p,k]) => fetch('/api/admin/settings/payments',{method:'PUT',headers:{'Content-Type':'application/json',
+            Authorization:'Basic '+btoa('admin:'+p)},body:JSON.stringify({google_maps_key:k})}).then(r=>r.status)""", [PASSWORD, key])
+
+    def test_google_places_used_when_key_is_set_and_falls_back(self):
+        fake_maps = """(function(){window.google={maps:{importLibrary:async function(n){return {
+            AutocompleteSessionToken:function(){},
+            AutocompleteSuggestion:{fetchAutocompleteSuggestions:async function(req){window.__gReq=req;return {suggestions:[
+              {placePrediction:{mainText:{text:'30 Morton Avenue'},secondaryText:{text:'Forrest Hill, Auckland, New Zealand'},
+                text:{text:'30 Morton Avenue, Forrest Hill, Auckland, New Zealand',toString(){return this.text}}}}]}}}}}}};
+            var u=new URL(document.currentScript.src);window[u.searchParams.get('callback')]();})();"""
+        self.context.route("https://maps.googleapis.com/**", lambda route: route.fulfill(
+            status=200, content_type="application/javascript", body=fake_maps))
+        self.page.goto(self.base + "/")
+        self._set_maps_key("AIzaSyTestKey_1234567890abcdefXYZ")
+        try:
+            self._start_checkout()
+            self.page.type("#addr", "30 mort", delay=25)
+            self.page.wait_for_selector("#addrList:not([hidden]) li[role=option]")
+            self.assertIn("powered by Google", self.page.text_content("#addrList"))
+            self.assertEqual(self.page.evaluate("window.__gReq.includedRegionCodes"), ["nz"])
+            self.page.locator("#addrList li[role=option]").first.dispatch_event("mousedown")
+            self.assertEqual(self.page.input_value("#addr"), "30 Morton Avenue, Forrest Hill, Auckland")
+            # Broken key / Google unreachable: falls back to OpenStreetMap suggestions.
+            self.context.unroute("https://maps.googleapis.com/**")
+            self.context.route("https://maps.googleapis.com/**", lambda route: route.fulfill(status=403, body=""))
+            self._mock_photon()
+            self.page.reload()
+            self.page.wait_for_selector("#products .product .add")
+            self.page.click(".bag-btn")
+            self.page.click("#nextBtn")
+            self.page.type("#addr", "28 Morton", delay=25)
+            self.page.wait_for_selector("#addrList:not([hidden]) li[role=option]", timeout=15000)
+            self.assertIn("OpenStreetMap", self.page.text_content("#addrList"))
+        finally:
+            self._set_maps_key("")
+
     def test_pickup_needs_no_address_and_has_no_fee(self):
         self.page.goto(self.base + "/")
         self.page.wait_for_selector("#products .product")

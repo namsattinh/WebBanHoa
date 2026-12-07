@@ -628,6 +628,7 @@ def payment_settings() -> dict:
         "account_name": str(data.get("account_name", "")),
         "account_number": str(data.get("account_number", "")),
         "instructions": str(data.get("instructions", "")),
+        "google_maps_key": str(data.get("google_maps_key", "")),
     }
 
 def enabled_payment_methods() -> list[str]:
@@ -663,6 +664,9 @@ def store_config():
     cfg = payment_settings()
     return {"currency": CURRENCY, "deposit_percent": cfg["deposit_percent"], "gst_percent": cfg["gst_percent"],
             "delivery_fee_cents": cfg["delivery_fee_cents"], "items_per_trip": cfg["items_per_trip"],
+            # Browser key for Google Places address suggestions (public by design; restrict it
+            # to this website in Google Cloud). Empty = free OpenStreetMap suggestions.
+            "google_maps_key": cfg["google_maps_key"],
             "payment_methods": [{"id": m, "label": PAYMENT_LABELS[m]} for m in methods]}
 
 class PaymentSettingsRequest(BaseModel):
@@ -675,6 +679,7 @@ class PaymentSettingsRequest(BaseModel):
     account_name: str = Field(default="", max_length=120)
     account_number: str = Field(default="", max_length=40)
     instructions: str = Field(default="", max_length=500)
+    google_maps_key: str = Field(default="", max_length=100)
 
 @app.get("/api/admin/settings/payments")
 def get_payment_settings(_: str = Depends(require_admin)):
@@ -685,8 +690,10 @@ def get_payment_settings(_: str = Depends(require_admin)):
 def save_payment_settings(payload: PaymentSettingsRequest, _: str = Depends(require_admin)):
     data = payload.model_dump()
     data["gst_percent"] = round(data["gst_percent"], 2)
-    for key in ("bank_name", "account_name", "account_number", "instructions"):
+    for key in ("bank_name", "account_name", "account_number", "instructions", "google_maps_key"):
         data[key] = data[key].strip()
+    if data["google_maps_key"] and not re.fullmatch(r"[A-Za-z0-9_\-]{20,100}", data["google_maps_key"]):
+        raise HTTPException(400, "That does not look like a Google Maps API key (it usually starts with AIza).")
     if data["account_number"] and not re.fullmatch(r"[0-9][0-9 \-]{6,38}[0-9]", data["account_number"]):
         raise HTTPException(400, "Enter the bank account number using digits, spaces or hyphens (e.g. 12-3456-7890123-00).")
     if data["account_number"] and not data["account_name"]:
