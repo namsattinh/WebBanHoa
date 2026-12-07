@@ -323,6 +323,7 @@ class AdminBrowserTests(unittest.TestCase):
         self.page.wait_for_selector("#products .product .add")
         self.page.locator("#products .add").first.click()
         self.page.click(".bag-btn")
+        self.page.click("#fulfilSeg label:has-text('Delivery')")
         self.page.click("#nextBtn")
 
     def test_partial_street_with_house_number_suggests_full_address(self):
@@ -416,6 +417,7 @@ class AdminBrowserTests(unittest.TestCase):
             self.page.reload()
             self.page.wait_for_selector("#products .product .add")
             self.page.click(".bag-btn")
+            self.page.click("#fulfilSeg label:has-text('Delivery')")
             self.page.click("#nextBtn")
             self.page.type("#addr", "28 Morton", delay=25)
             self.page.wait_for_selector("#addrList:not([hidden]) li[role=option]", timeout=15000)
@@ -429,8 +431,13 @@ class AdminBrowserTests(unittest.TestCase):
         for i in range(12):
             self.page.locator("#products .product", has=self.page.locator("h3", has_text="The Little Floral Gift")).locator(".add").click()
         self.page.click(".bag-btn")
-        # The bag itself shows the delivery/pickup choice and the delivery fee.
+        # The bag itself shows the choice: "Pickup or Delivery", Pickup listed first and selected.
         self.assertTrue(self.page.is_visible("#fulfilSeg"))
+        self.assertEqual(self.page.text_content("#fulfilBox .box-title"), "Pickup or Delivery")
+        self.assertEqual(self.page.eval_on_selector_all("#fulfilSeg input", "els => els.map(e => e.value)"), ["pickup", "delivery"])
+        self.assertTrue(self.page.is_checked("#fulfilSeg input[value=pickup]"))
+        self.assertEqual(self.page.text_content("#deliveryFee"), "Free")
+        self.page.click("#fulfilSeg label:has-text('Delivery')")
         self.assertEqual(self.page.text_content("#deliveryLabel"), "Delivery (2 trips)")
         self.assertEqual(self.page.text_content("#deliveryFee"), "$100.00")
         self.assertIn("12 items = 2 trips × $50.00 = $100.00", self.page.text_content("#deliveryNote"))
@@ -465,6 +472,7 @@ class AdminBrowserTests(unittest.TestCase):
         self.assertEqual(self.page.text_content("#count"), "1")
         self.page.click(".bag-btn")
         self.page.wait_for_selector("#drawer.open .cart-line")
+        self.page.click("#fulfilSeg label:has-text('Delivery')")
         self.page.click(".qty button[aria-label='Increase']")
         self.assertEqual(self.page.text_content("#subtotal"), "$258.00")
         self.assertEqual(self.page.text_content("#gstLabel"), "GST (15%)")

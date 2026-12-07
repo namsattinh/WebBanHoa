@@ -142,8 +142,8 @@ footer{background:var(--ink);color:#d6ddd6;padding:64px 0 28px}.foot-grid{displa
   <div class="stepper" id="stepper"><span data-step="bag">1 Bag</span>·<span data-step="details">2 Delivery &amp; payment</span>·<span data-step="done">3 Confirmation</span></div>
   <div class="drawer-body">
     <div id="viewBag"><div id="cartlines"></div>
-      <div id="fulfilBox"><h3 class="box-title">Delivery or pickup</h3>
-      <div class="seg" id="fulfilSeg"><label><input type="radio" form="orderform" name="fulfilment" value="delivery" checked onchange="setFulfilment(this.value)"><b>Delivery</b><small id="deliveryHint">$50 per trip (up to 10 items)</small></label><label><input type="radio" form="orderform" name="fulfilment" value="pickup" onchange="setFulfilment(this.value)"><b>Pickup</b><small>Free · 28 Morton Ave, Forrest Hill</small></label></div></div></div>
+      <div id="fulfilBox"><h3 class="box-title">Pickup or Delivery</h3>
+      <div class="seg" id="fulfilSeg"><label><input type="radio" form="orderform" name="fulfilment" value="pickup" checked onchange="setFulfilment(this.value)"><b>Pickup</b><small>Free · 28 Morton Ave, Forrest Hill</small></label><label><input type="radio" form="orderform" name="fulfilment" value="delivery" onchange="setFulfilment(this.value)"><b>Delivery</b><small id="deliveryHint">$50 per trip (up to 10 items)</small></label></div></div></div>
     <div id="viewDetails" hidden>
       <form id="orderform" class="form-grid" novalidate>
         <p class="required-note"><span class="required-star">*</span> Required fields</p>
@@ -212,7 +212,7 @@ function add(id,btn){cart[id]=(cart[id]||0)+1;saveCart();update();const p=catalo
 function setQty(id,q){if(q<=0)delete cart[id];else cart[id]=Math.min(q,20);saveCart();update();renderCart()}
 function update(){$('count').textContent=Object.values(cart).reduce((a,b)=>a+b,0)}
 function subtotal(){return catalog.reduce((s,p)=>s+(p.price_cents*(cart[p.id]||0)),0)}
-let fulfilment='delivery';
+let fulfilment='pickup';
 function itemCount(){return Object.values(cart).reduce((a,b)=>a+b,0)}
 function deliveryFee(){if(fulfilment!=='delivery')return 0;const n=itemCount(),per=config.items_per_trip||10,fee=config.delivery_fee_cents??5000;return n?Math.ceil(n/per)*fee:0}
 function gstOf(sum){const r=+(config.gst_percent||0);return Math.round(sum*r/100)}
@@ -230,7 +230,7 @@ async function submitOrder(){const f=$('orderform');$('formError').hidden=true;i
   const payload=Object.fromEntries(new FormData(f));if(payload.fulfilment==='pickup')delete payload.delivery_address;payload.items=Object.entries(cart).map(([product_id,quantity])=>({product_id,quantity}));if(!payload.payment_method)delete payload.payment_method;if(!payload.message)payload.message=null;
   const btn=$('nextBtn');btn.disabled=true;btn.textContent='Placing order…';
   try{const r=await fetch('/api/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const data=await r.json();if(!r.ok)throw new Error(typeof data.detail==='string'?data.detail:'Please check your details and try again.');
-    const orderTotal=money(data.total_cents);cart={};saveCart();update();f.reset();setFulfilment('delivery');
+    const orderTotal=money(data.total_cents);cart={};saveCart();update();f.reset();setFulfilment('pickup');
     if(data.payment_method==='card'){showDone(`<div class="tick">✓</div><h3>Order #${Number(data.order_id)} received</h3><p class="note">Opening secure card payment…</p>`);await payOrder(data.order_id);return}
     let html=`<div class="tick">✓</div><h3>Order #${Number(data.order_id)} received</h3><p class="note">Thank you! We will contact you to confirm the ${data.fulfilment==='pickup'?'pickup':'delivery'} time.</p><div class="bank"><div class="sum-row"><span>Subtotal</span><span>${money(data.subtotal_cents)}</span></div><div class="sum-row"><span>${data.fulfilment==='pickup'?'Pickup':'Delivery'+(data.delivery_trips>1?' ('+data.delivery_trips+' trips)':'')}</span><span>${data.fulfilment==='pickup'?'Free':money(data.delivery_cents)}</span></div>${data.gst_cents?`<div class="sum-row"><span>GST (${data.gst_percent}%)</span><span>${money(data.gst_cents)}</span></div>`:''}<div class="sum-row total"><span>Invoice total</span><span>${orderTotal}</span></div></div>`;
     if(data.payment_method==='deposit_transfer'&&data.bank_transfer){const b=data.bank_transfer;html+=`<div class="bank"><b>Step 1: pay the ${Number(b.deposit_percent)}% deposit by bank transfer</b><br>Deposit: <b>${money(data.deposit_cents)}</b><br>${b.bank_name?'Bank: '+esc(b.bank_name)+'<br>':''}Account name: <b>${esc(b.account_name)}</b><br>Account number: <b>${esc(b.account_number)}</b><br>Reference: <b>${esc(b.reference)}</b>${b.instructions?'<br><span class="note">'+esc(b.instructions)+'</span>':''}</div><div class="bank"><b>Step 2: pay the balance when you receive your flowers</b><br>Balance: <b>${money(data.balance_cents)}</b><br>Cash or bank transfer, whichever you prefer.</div>`}
@@ -284,6 +284,7 @@ function setZoom(z){zoom=Math.max(1,Math.min(4,Math.round(z*100)/100));applyZoom
  document.addEventListener('keydown',e=>{if(!$('lightbox').classList.contains('open')){if(e.key==='Escape')closeCart();return}if(e.key==='Escape')closeZoom();else if(e.key==='+'||e.key==='=')setZoom(zoom+0.25);else if(e.key==='-')setZoom(zoom-0.25)});
  window.addEventListener('resize',()=>{if($('lightbox').classList.contains('open'))applyZoom()})})();
 const params=new URLSearchParams(location.search);if(params.get('payment')==='success')setTimeout(()=>toast('Payment received. Thank you!'),400);else if(params.get('payment')==='cancelled')setTimeout(()=>toast('Payment was cancelled. Your order is saved.'),400);
+setFulfilment('pickup');
 load();
 </script>
 </body></html>
