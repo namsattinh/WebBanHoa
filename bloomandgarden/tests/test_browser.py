@@ -324,12 +324,17 @@ class AdminBrowserTests(unittest.TestCase):
         for i in range(12):
             self.page.locator("#products .product", has=self.page.locator("h3", has_text="The Little Floral Gift")).locator(".add").click()
         self.page.click(".bag-btn")
-        self.page.click("#nextBtn")
+        # The bag itself shows the delivery/pickup choice and the delivery fee.
+        self.assertTrue(self.page.is_visible("#fulfilSeg"))
         self.assertEqual(self.page.text_content("#deliveryLabel"), "Delivery (2 trips)")
         self.assertEqual(self.page.text_content("#deliveryFee"), "$100.00")
         self.assertIn("12 items = 2 trips × $50.00 = $100.00", self.page.text_content("#deliveryNote"))
         self.assertIn("up to 10 items", self.page.text_content("#deliveryNote"))
         self.page.click("#fulfilSeg label:has-text('Pickup')")
+        self.page.click("#nextBtn")
+        # Checkout is a full-screen page, not a narrow scrolling panel.
+        self.assertGreaterEqual(self.page.locator("#drawer").bounding_box()["width"], 1270)
+        self.assertIn("Pickup", self.page.text_content("#chosenFulfil"))
         self.assertTrue(self.page.is_hidden("#addr"))
         self.assertEqual(self.page.text_content("#deliveryFee"), "Free")
         self.assertEqual(self.page.text_content("#total"), "$708.00")
