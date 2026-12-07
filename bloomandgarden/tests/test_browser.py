@@ -351,6 +351,41 @@ class AdminBrowserTests(unittest.TestCase):
         self.page.locator("#addrList li[role=option]").first.dispatch_event("mousedown")
         self.assertEqual(self.page.input_value("#addr"), "30 Morton Avenue, Forrest Hill, Devonport-Takapuna, 0620")
 
+    def test_real_case_30_mort_ranks_morton_avenue_first(self):
+        """Fixture mirrors what Photon returned live for '30 mort' (house points with number 30
+        on other streets filled every slot and pushed Morton Avenue out)."""
+        import json as _json
+        from urllib.parse import urlparse, parse_qs
+        def feat(props, lon, lat):
+            return {"properties": {"countrycode": "NZ", **props}, "geometry": {"type": "Point", "coordinates": [lon, lat]}}
+        houses = [feat({"housenumber": "30", "street": st, "city": city, "state": state}, lon, lat) for st, city, state, lon, lat in (
+            ("Mont Le Grand Road", "Mount Eden", "Auckland", 174.75, -36.88),
+            ("Mortlake Heights", "Hamilton", "Waikato", 175.28, -37.78),
+            ("Moreton Road", "Carterton", "Wellington", 175.53, -41.02),
+            ("Moerangi Street", "Hamilton", "Waikato", 175.24, -37.80),
+            ("Mortimer Terrace", "Wellington", "Wellington", 174.77, -41.30),
+            ("Moeraki Road", "Waitaki", "Otago", 170.80, -45.36),
+            ("Mortlake Street", "Christchurch", "Canterbury", 172.60, -43.53),
+            ("Morris Road", "Rotorua", "Bay of Plenty", 176.25, -38.14))]
+        streets = [feat({"osm_key": "highway", "name": "Morton Avenue", "district": "Sunnynook", "city": "Devonport-Takapuna",
+                         "state": "Auckland", "postcode": "0632"}, 174.7489, -36.7580),
+                   feat({"osm_key": "highway", "name": "Mortimer Pass", "district": "Newmarket", "city": "Auckland",
+                         "state": "Auckland", "postcode": "1023"}, 174.78, -36.87)]
+        def handler(route):
+            qs = parse_qs(urlparse(route.request.url).query)
+            feats = streets if qs.get("osm_tag") == ["highway"] else houses
+            route.fulfill(status=200, content_type="application/json", body=_json.dumps({"features": feats}),
+                          headers={"Access-Control-Allow-Origin": "*"})
+        self.context.route("https://photon.komoot.io/**", handler)
+        self._start_checkout()
+        self.page.type("#addr", "30 mort", delay=25)
+        self.page.wait_for_selector("#addrList:not([hidden]) li[role=option]")
+        options = self.page.eval_on_selector_all("#addrList li[role=option]", "els => els.map(e => e.firstChild.textContent)")
+        self.assertEqual(options[0], "30 Morton Avenue")
+        for unrelated in ("30 Mont Le Grand Road", "30 Moreton Road", "30 Moerangi Street", "30 Moeraki Road", "30 Morris Road"):
+            self.assertNotIn(unrelated, options)
+        self.assertLessEqual(len(options), 6)
+
     def _set_maps_key(self, key):
         self.page.evaluate("""([p,k]) => fetch('/api/admin/settings/payments',{method:'PUT',headers:{'Content-Type':'application/json',
             Authorization:'Basic '+btoa('admin:'+p)},body:JSON.stringify({google_maps_key:k})}).then(r=>r.status)""", [PASSWORD, key])
