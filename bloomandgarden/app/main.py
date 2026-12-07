@@ -592,6 +592,8 @@ def set_store_setting(key: str, value: str):
                      (key, value))
         conn.commit()
 
+DEFAULT_PICKUP_ADDRESS = "28 Morton Avenue, Forrest Hill, Auckland 0620"
+
 def _int_setting(value, default: int, lo: int, hi: int) -> int:
     try:
         return min(hi, max(lo, int(value)))
@@ -629,6 +631,7 @@ def payment_settings() -> dict:
         "account_number": str(data.get("account_number", "")),
         "instructions": str(data.get("instructions", "")),
         "google_maps_key": str(data.get("google_maps_key", "")),
+        "pickup_address": str(data.get("pickup_address") or DEFAULT_PICKUP_ADDRESS),
     }
 
 def enabled_payment_methods() -> list[str]:
@@ -667,6 +670,7 @@ def store_config():
             # Browser key for Google Places address suggestions (public by design; restrict it
             # to this website in Google Cloud). Empty = free OpenStreetMap suggestions.
             "google_maps_key": cfg["google_maps_key"],
+            "pickup_address": cfg["pickup_address"],
             "payment_methods": [{"id": m, "label": PAYMENT_LABELS[m]} for m in methods]}
 
 class PaymentSettingsRequest(BaseModel):
@@ -680,6 +684,7 @@ class PaymentSettingsRequest(BaseModel):
     account_number: str = Field(default="", max_length=40)
     instructions: str = Field(default="", max_length=500)
     google_maps_key: str = Field(default="", max_length=100)
+    pickup_address: str = Field(default="", max_length=200)
 
 @app.get("/api/admin/settings/payments")
 def get_payment_settings(_: str = Depends(require_admin)):
@@ -690,7 +695,7 @@ def get_payment_settings(_: str = Depends(require_admin)):
 def save_payment_settings(payload: PaymentSettingsRequest, _: str = Depends(require_admin)):
     data = payload.model_dump()
     data["gst_percent"] = round(data["gst_percent"], 2)
-    for key in ("bank_name", "account_name", "account_number", "instructions", "google_maps_key"):
+    for key in ("bank_name", "account_name", "account_number", "instructions", "google_maps_key", "pickup_address"):
         data[key] = data[key].strip()
     if data["google_maps_key"] and not re.fullmatch(r"[A-Za-z0-9_\-]{20,100}", data["google_maps_key"]):
         raise HTTPException(400, "That does not look like a Google Maps API key (it usually starts with AIza).")
@@ -774,7 +779,7 @@ def create_order(order: OrderRequest):
     if order.fulfilment == "delivery" and len(address) < 8:
         raise HTTPException(422, "Please enter the full delivery address.")
     if order.fulfilment == "pickup":
-        address = "Pickup at 28 Morton Avenue, Forrest Hill"
+        address = "Pickup at " + payment_settings()["pickup_address"]
     with closing(db()) as conn:
         ids = [item.product_id for item in order.items]
         placeholders = ",".join("?" for _ in ids)

@@ -437,6 +437,7 @@ class AdminBrowserTests(unittest.TestCase):
         self.assertEqual(self.page.eval_on_selector_all("#fulfilSeg input", "els => els.map(e => e.value)"), ["pickup", "delivery"])
         self.assertTrue(self.page.is_checked("#fulfilSeg input[value=pickup]"))
         self.assertEqual(self.page.text_content("#deliveryFee"), "Free")
+        self.assertIn("28 Morton Avenue, Forrest Hill, Auckland 0620", self.page.text_content("#fulfilSeg"))
         self.page.click("#fulfilSeg label:has-text('Delivery')")
         self.assertEqual(self.page.text_content("#deliveryLabel"), "Delivery (2 trips)")
         self.assertEqual(self.page.text_content("#deliveryFee"), "$100.00")

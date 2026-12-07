@@ -352,6 +352,9 @@ class StoreApiTests(unittest.TestCase):
             pickup = order("pickup", 3, address=None)
             self.assertEqual(pickup.status_code, 200, pickup.text)
             self.assertEqual((pickup.json()["delivery_cents"], pickup.json()["total_cents"]), (0, 3 * 5900))
+            self.assertEqual(cfg["pickup_address"], "28 Morton Avenue, Forrest Hill, Auckland 0620")
+            pick_row = next(x for x in self.client.get("/api/admin/orders", auth=auth).json() if x["id"] == pickup.json()["order_id"])
+            self.assertEqual(pick_row["delivery_address"], "Pickup at 28 Morton Avenue, Forrest Hill, Auckland 0620")
             self.assertEqual(order("delivery", 3, address=None).status_code, 422)
             self.assertEqual(order("delivery", 3, address="   ").status_code, 422)
             for qty, trips in ((1, 1), (10, 1), (11, 2), (20, 2), (21, 3)):
