@@ -327,6 +327,8 @@ class AdminBrowserTests(unittest.TestCase):
         self.page.click("#nextBtn")
         self.assertEqual(self.page.text_content("#deliveryLabel"), "Delivery (2 trips)")
         self.assertEqual(self.page.text_content("#deliveryFee"), "$100.00")
+        self.assertIn("12 items = 2 trips × $50.00 = $100.00", self.page.text_content("#deliveryNote"))
+        self.assertIn("up to 10 items", self.page.text_content("#deliveryNote"))
         self.page.click("#fulfilSeg label:has-text('Pickup')")
         self.assertTrue(self.page.is_hidden("#addr"))
         self.assertEqual(self.page.text_content("#deliveryFee"), "Free")
